@@ -5259,6 +5259,13 @@
   /* A phase hidden in the waterfall: its Waterfall boxes dim and keep their ticks (plan D2). */
   .autonote-cell.autonote-dim{ opacity:.45; }
   .autonote-cell.autonote-dim input{ cursor:not-allowed; }
+  /* Producer's Cut 1 (19 Nov 2026): one box per view, spanning that view's Start and End columns, then its weeks line. */
+  .autonote-pc-cell{ grid-column:span 2; }
+  .autonote-pc-weeks{ grid-column:1 / -1; display:flex; align-items:center; gap:6px; padding:2px 0 6px 17px;
+    font-size:var(--mantine-font-size-xs); color:var(--mantine-color-gray-6); }
+  .autonote-list input.autonote-pc-weeks-in{ width:44px; flex:none; padding:2px 4px; font:inherit; color:var(--mantine-color-text);
+    border:1px solid var(--mantine-color-gray-3); border-radius:var(--mantine-radius-sm); background:var(--mantine-color-body); }
+  .autonote-list input.autonote-pc-weeks-in:disabled{ opacity:.45; }
   .hv-del-slot, .hv-head .hv-del-slot{ display:none; width:22px; flex:none; justify-content:flex-end; align-items:center; }
   #holiday-vis:has(.hv-del) .hv-del-slot{ display:flex; }
 

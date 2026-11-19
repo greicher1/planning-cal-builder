@@ -6472,6 +6472,10 @@ export function initLegacyApp() {
       });
       edges.sort((a,b)=> a.d - b.d).forEach(e=> addAutoNote(e.d, e.label, {kind: e.kind, phase: e.phase}));
     }
+    // ⭐ Producer's Cut 1, one per episode or block, after the phase edges so no older note moves within its week (see
+    // PC_KIND). Only while the switch is on, so a calendar without it pays nothing here.
+    if(autoNoteKindShown(PC_KIND))
+      producerCutNotes(segments, hiatuses, state).forEach(c=> addAutoNote(c.date, c.label, {kind: c.kind}));
 
     // Lay the user's column-order overrides over segCol's automatic assignment. Deliberately HERE,
     // inside computeSchedule and not as a post-pass: `col` is consumed only by frozen
@@ -18343,6 +18347,55 @@ export function initLegacyApp() {
   // A derived, month-only segment that is not a phase: prep and double-ups.
   function duIsDerived(s){ return !!s && (s.key === PREP_KEY || s.key === DU_KEY); }
   function duSegOf(schedule){ return ((schedule && schedule.segments) || []).find(s=> s.key === DU_KEY) || null; }
+
+  // ⭐ PRODUCER'S CUT 1: THE DATES (see PC_KIND; PRODUCERS-CUT-PLAN.md rulings R2-R7). computeSchedule() calls this while
+  // the switch is on, with its own segments (Production's shootDays already simulated) and all-phase hiatuses. For every
+  // unit productionUnits() lays on the shoot, in shooting order:
+  //   wrap  its last shoot day, or its last Tandem day when that is later (R3): appendDoubleUps() is run on a COPY of the
+  //         segment list, so there is one copy of the Tandem rule and the real schedule gains nothing here;
+  //   due   producerCutWeeks x 7 days after wrap, a day inside an all-phase hiatus not counted (R4), then moved to the
+  //         next working day (isUnitWorkDay: Mon-Fri, no enabled holiday, no all-phase hiatus).
+  // Returns [{date, label, kind}] in date order. A due date past the calendar's weeks is dropped by addNote, as any is.
+  function producerCutNotes(segments, hiatuses, state){
+    const prod = (segments || []).find(s=> s.key === 'production');
+    if(!prod || !prod.shootDays || !prod.shootDays.length) return [];
+    const tmp = {segments: segments.slice()};
+    const U = productionUnits(tmp);
+    if(!U || !U.units.length) return [];
+    appendDoubleUps(tmp, state, hiatuses);
+    const du = duSegOf(tmp), duLast = new Map();
+    if(du) du.dus.forEach(d=> duLast.set(d.id, d.lastDay));
+    const his = hiatuses || [];
+    const ctx = {holidayIsos: new Set(fullHolidayList(state.unionCountry).filter(h=> h.enabled).map(h=> h.date)),
+                 hiatuses: his, ownHi: null};
+    const inHiatus = d=> his.some(h=> d >= h.start && d < h.end);
+    const out = [];
+    U.units.forEach(u=>{
+      if(!u.days.size) return;
+      const days = Array.from(u.days);   // added in shoot order, so the last is its last day
+      let wrap = parseDateUTC(days[days.length - 1]);
+      const t = duLast.get(u.id);
+      if(t && t > wrap) wrap = t;
+      let d = wrap, n = 0, safety = 0;
+      while(n < producerCutWeeks * 7 && safety++ < MAX_WEEKS * 7){ d = addDays(d, 1); if(!inHiatus(d)) n++; }
+      while(!isUnitWorkDay(d, ctx) && safety++ < MAX_WEEKS * 7) d = addDays(d, 1);
+      out.push({date: d, label: pcUnitLabel(U.kind, u) + ' ' + PC_TAIL, kind: pcUnitKind(u.id)});
+    });
+    return out.sort((a, b)=> a.date - b.date);
+  }
+  // The unit as the note names it (R7): an episode's number as prep pills read it ("101"; a typed "Pilot" whole); a
+  // block's episodes, "101 & 102" ("101, 102 & 103"), or its own name when none are assigned ("Block 1").
+  function pcUnitLabel(kind, u){
+    const join = a=> a.length < 2 ? (a[0] || '') : a.slice(0, -1).join(', ') + ' & ' + a[a.length - 1];
+    if(kind === 'block'){
+      const b = blockDefs[u.i];
+      const eps = ((b && b.episodes) || []).map(id=> episodeDefs.find(e=> e.id === id)).filter(Boolean)
+        .map(shortEpisodeName).filter(Boolean);
+      return eps.length ? join(eps) : ((b && b.name) || ('Block ' + (u.i + 1)));
+    }
+    const e = episodeDefs.find(x=> x.id === u.id);
+    return (e && shortEpisodeName(e)) || ('Episode ' + (u.i + 1));
+  }
   // One double-up's runs in one Sun-Sat row: a run breaks where its days do (a weekend, a holiday).
   function duRunsInWeek(schedule, weekStart, du){
     const out = [];
@@ -22069,7 +22122,29 @@ export function initLegacyApp() {
     {kind:'postEnd',           phase:'post',         end:true, text:'Final Delivery'},
     {kind:'localizationStart', phase:'localization'}, {kind:'localizationEnd', phase:'localization', end:true},
   ];
-  const AUTO_NOTE_OPT_IN = new Set(AUTO_NOTE_PHASE_EDGES.map(e=> e.kind));
+  // ⭐ PRODUCER'S CUT 1, 6 WEEKS AFTER EACH EPISODE OR BLOCK WRAPS (owner, 19 Nov 2026; PRODUCERS-CUT-PLAN.md, kept
+  // local, never committed). The executives' review (17 Nov) asked for the first cut on the calendar; the post executive's
+  // answer: on average 6 weeks from the completion of filming of an episode or block to the first cut, counted from the
+  // unit's OWN wrap, not from the Post phase. One automatic note per unit, "101 Producer's Cut 1 to SPT" (the owner's
+  // wording, kept by the owner's picker though the repository is public), dated by producerCutNotes() in computeSchedule.
+  //   - THE SWITCH is the kind word PC_KIND, opt-in (autoNotesOn), so every calendar saved before it opens exactly as it
+  //     did; a NEW calendar has it ticked (resetAll, and the declaration below for the launch calendar).
+  //   - EACH UNIT'S NOTE has its own kind word, `producerCut1-<unit id>` (producerCut1-ep4, producerCut1-blk2), so the
+  //     stores every automatic note already has work per unit with no new machinery: a Delete or Hide Auto-Note hides
+  //     that one unit's note (autoNotesView / autoNotesOff under its word), a drag switches that one off, a rename or a
+  //     month colour is that one's (autoNoteNames / autoNoteColors), and followLineId() tells two in one week apart.
+  //     A unit word is NOT opt-in: absent means shown wherever PC_KIND is (autoNoteKindShown / autoNoteShownIn).
+  //     ⛔ PERMANENT, both shapes. Unit ids are never reused within a calendar (episodeCounter / blockCounter).
+  //   - THE NUMBER of weeks is the calendar's (producerCutWeeks): captureSnapshot()'s `producerCut: {weeks}`, ABSENT at
+  //     the default, so a calendar that never changes it saves byte for byte as before.
+  const PC_KIND = 'producerCut1';
+  const PC_TAIL = 'Producer\'s Cut 1 to SPT';
+  const PC_DEFAULT_WEEKS = 6, PC_MAX_WEEKS = 52;
+  let producerCutWeeks = PC_DEFAULT_WEEKS;
+  function pcUnitKind(id){ return PC_KIND + '-' + id; }
+  function pcIsUnitKind(kind){ return typeof kind === 'string' && kind.indexOf(PC_KIND + '-') === 0; }
+  function pcCleanWeeks(v){ return (Number.isInteger(v) && v >= 1 && v <= PC_MAX_WEEKS) ? v : null; }
+  const AUTO_NOTE_OPT_IN = new Set(AUTO_NOTE_PHASE_EDGES.map(e=> e.kind).concat([PC_KIND]));
   // ⭐ A CUSTOM PHASE'S START AND END (owner, 2 Nov 2026: "Can we also add automatic notes for all custom phases too";
   // AUTO-NOTES-PER-VIEW-PLAN.md step 1, ruling R3: "Off"). Each custom phase adds "<its name> Begins" and "<its name>
   // Ends", dated as the built-ins' are, with the kind words `<custom key>Start` / `<custom key>End` (custom3Start), the
@@ -22087,10 +22162,14 @@ export function initLegacyApp() {
     });
     return AUTO_NOTE_PHASE_EDGES.concat(custom);
   }
-  let autoNotesOn = {};
+  // Producer's Cut 1 is ticked on the launch calendar, as New ticks it (resetAll); a restore replaces this whole store.
+  let autoNotesOn = {[PC_KIND]: true};
   // Does this calendar show automatic notes of this kind ANYWHERE? The question both stores answer. Since 4 Nov 2026
   // the view is asked as well (autoNoteShownIn below), and this stays its first half.
   function autoNoteKindShown(kind){
+    // One unit's Producer's Cut: shown wherever the switch is, unless that one was switched off (dragged away, or
+    // hidden in both views).
+    if(pcIsUnitKind(kind)) return autoNoteKindShown(PC_KIND) && !autoNotesOff[kind];
     return autoNoteOptIn(kind) ? autoNotesOn[kind] === true : !autoNotesOff[kind];
   }
   // ⭐ AN AUTOMATIC NOTE SHOWN IN ONE VIEW ONLY (owner, 2 Nov 2026: "Can automatic notes be seperated like holidays so
@@ -22120,6 +22199,7 @@ export function initLegacyApp() {
   // (reflectAutoNoteKinds), so the two cannot disagree.
   function autoNoteShownIn(kind, view){
     if(!autoNoteKindShown(kind)) return false;
+    if(pcIsUnitKind(kind) && !autoNoteShownIn(PC_KIND, view)) return false;   // the switch's view first, then its own
     const v = Object.prototype.hasOwnProperty.call(autoNotesView, kind) ? autoNotesView[kind] : null;
     return !(v && v[view] === false);
   }
@@ -31709,7 +31789,41 @@ export function initLegacyApp() {
       });
       host.appendChild(row);
     });
+    // ⭐ Producer's Cut 1 (see PC_KIND): one note per unit, so ONE box per view, each spanning that view's two columns,
+    // and under it the number of weeks. The row's chip is Production's colour. No id on any of it.
+    const pc = el('div', 'autonote-row autonote-pc-row');
+    const pcNameCell = el('span', 'autonote-namecell');
+    const pcName = el('span', 'autonote-name', 'Producer’s Cut 1');
+    pcName.setAttribute('data-autonote-pc', '');
+    pcNameCell.appendChild(pcName);
+    pc.appendChild(pcNameCell);
+    ['sheet', 'month'].forEach((view, vi)=>{
+      if(vi) pc.appendChild(el('span', 'autonote-gap'));
+      const cell = el('span', 'autonote-cell autonote-pc-cell');
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.setAttribute('data-autonote', PC_KIND);
+      cb.setAttribute('data-view', view);
+      cb.setAttribute('data-autonote-phase', 'production');
+      cb.setAttribute('data-autonote-word', 'Producer’s Cut 1');
+      cell.appendChild(cb);
+      pc.appendChild(cell);
+    });
+    host.appendChild(pc);
+    const wk = el('label', 'autonote-pc-weeks');
+    const num = document.createElement('input');
+    num.type = 'number'; num.min = '1'; num.max = String(PC_MAX_WEEKS); num.step = '1';
+    num.className = 'autonote-pc-weeks-in';
+    num.setAttribute('aria-label', 'Weeks after each episode wraps');
+    wk.appendChild(num);
+    wk.appendChild(el('span', 'autonote-pc-weeks-text'));
+    host.appendChild(wk);
     host.setAttribute('data-keys', customPhaseDefs.map(cp=> cp.key).join(','));
+  }
+  // The weeks line's words, for the calendar's units.
+  function pcWeeksText(){
+    return (producerCutWeeks === 1 ? ' week' : ' weeks') + ' after each ' + (isBlocksMode() ? 'block' : 'episode')
+      + '’s last shoot day, Tandem days included';
   }
   function reflectAutoNoteKinds(){
     const host = document.querySelector('.autonote-list');
@@ -31741,13 +31855,34 @@ export function initLegacyApp() {
       const hidden = view === 'sheet' && phaseHiddenIn(key, 'sheet');
       if(cb.disabled !== hidden) cb.disabled = hidden;
       if(cb.parentNode) cb.parentNode.classList.toggle('autonote-dim', hidden);
-      const label = names[key] + ' ' + cb.getAttribute('data-autonote-word') + ', ' + autoNoteViewWord(view);
+      const label = (kind === PC_KIND ? '' : names[key] + ' ') + cb.getAttribute('data-autonote-word') + ', ' + autoNoteViewWord(view);
       if(cb.getAttribute('aria-label') !== label) cb.setAttribute('aria-label', label);
       // The tooltip is the note itself, since the card prints only Start / End (one row per phase, 4 Nov 2026).
       const title = hidden ? names[key] + ' is hidden in the waterfall (Phases tab), so its notes are too' : label;
       if(cb.getAttribute('title') !== title) cb.setAttribute('title', title);
     });
+    // Producer's Cut 1: Production's chip, and the weeks box (never under the user's typing: a box with focus keeps
+    // what is being typed until its change).
+    host.querySelectorAll('[data-autonote-pc]').forEach(el=>{
+      setVar(el, '--phase-color', colors.production || '');
+      setVar(el, '--phase-ink', inks.production || '');
+    });
+    const num = host.querySelector('.autonote-pc-weeks-in');
+    if(num && document.activeElement !== num && num.value !== String(producerCutWeeks)) num.value = String(producerCutWeeks);
+    const words = host.querySelector('.autonote-pc-weeks-text'), w = pcWeeksText();
+    if(words && words.textContent !== w) words.textContent = w;
+    const pcOn = autoNoteKindShown(PC_KIND);
+    if(num && num.disabled === pcOn) num.disabled = !pcOn;
   }
+  // The weeks box: a whole number 1-52, else the box goes back to the calendar's number. One update(), one undo step.
+  document.addEventListener('change', e=>{
+    const t = e.target;
+    if(!t || !t.classList || !t.classList.contains('autonote-pc-weeks-in')) return;
+    const v = pcCleanWeeks(Number(t.value));
+    if(v === null || v === producerCutWeeks){ t.value = String(producerCutWeeks); return; }
+    producerCutWeeks = v;
+    update();
+  });
   // A tick: that kind in that view, the other view as it stands (setAutoNoteViews, D1's rule: both unticked is off,
   // both ticked is on with no split), then update() re-renders every view and banks ONE undo step through markDirty().
   document.addEventListener('change', e=>{
@@ -31756,6 +31891,8 @@ export function initLegacyApp() {
     if(!kind || !SNAP_ID.test(kind)) return;
     const view = t.getAttribute('data-view');
     if(view !== 'sheet' && view !== 'month') return;
+    // Producer's Cut 1's boxes switch EVERY unit's note: a unit hidden or dragged away on its own comes back.
+    if(kind === PC_KIND) [autoNotesOff, autoNotesView].forEach(m=> Object.keys(m).forEach(k=>{ if(pcIsUnitKind(k)) delete m[k]; }));
     setAutoNoteViews(kind, view === 'sheet' ? t.checked : autoNoteShownIn(kind, 'sheet'),
                            view === 'month' ? t.checked : autoNoteShownIn(kind, 'month'));
     update();
@@ -33337,7 +33474,9 @@ export function initLegacyApp() {
     document.querySelectorAll('.phiatus-name').forEach(el=>{ el.value = ''; });
     phaseHiatusNumbered = {};   // ...and their "Number weeks" (ruling 8); refreshPhaseHiatusUI() below unticks the boxes
     autoNotesOff = {};          // every automatic-note kind back on (ruling 9); the update() after New ticks the boxes
-    autoNotesOn = {};           // ...except the phase starts and ends, which start off (27 Oct 2026)
+    autoNotesOn = {[PC_KIND]: true};   // ...except the phase starts and ends, which start off (27 Oct 2026); Producer's
+                                       // Cut 1 starts ON on a new calendar (owner's R6, 19 Nov 2026)
+    producerCutWeeks = PC_DEFAULT_WEEKS;   // ...6 weeks after each unit wraps
     autoNotesView = {};         // ...and every kind in both views or neither, none split (4 Nov 2026)
     document.querySelectorAll('.phase-snap-cb').forEach(cb=>{ cb.checked = true; });
     // ...and the built-ins' Length / End date (CUSTOM-PHASE-UNITS-PLAN §7a): back to Weeks, no end.
@@ -35334,6 +35473,9 @@ export function initLegacyApp() {
       // {month: false}, sorted. ⛔ PERMANENT key, kind words and view words. No note split, the default, is an ABSENT
       // key, so such a calendar saves byte for byte as before.
       ...(Object.keys(autoNotesView).length ? {autoNotesView: autoNotesViewSnapshot()} : {}),
+      // 19 Nov 2026: Producer's Cut 1's weeks after each unit wraps (see PC_KIND). ⛔ PERMANENT key and field. The
+      // default, 6, is an ABSENT key, so a calendar that never changes it saves byte for byte as before.
+      ...(producerCutWeeks !== PC_DEFAULT_WEEKS ? {producerCut: {weeks: producerCutWeeks}} : {}),
       // 27 Oct 2026: every season ticked in Show info, ascending, when two or more are. ⛔ PERMANENT key. One season
       // lives in fields.byId['season-num'] alone, as it always did, so such a calendar saves byte for byte as before.
       ...(seasonsShown().length >= 2 ? {seasons: seasonsShown()} : {}),
@@ -47335,6 +47477,12 @@ export function initLegacyApp() {
     // anything else is dropped (the note then shows in both views, D1). Unknown kind words kept; a key that names an
     // object's own machinery (__proto__) is dropped, since this map's values are objects.
     setMap('autoNotesView', v => cleanAutoNoteView(v) || undefined, AUTO_NOTE_VIEW_KIND);
+    // Producer's Cut 1's weeks (19 Nov 2026): {weeks: a whole number 1-52} and nothing else, or the key is dropped and
+    // the calendar reads the default.
+    if('producerCut' in s){
+      const v = isPlainObj(s.producerCut) ? pcCleanWeeks(s.producerCut.weeks) : null;
+      if(v === null || Object.keys(s.producerCut).length !== 1){ bad.n++; if(v === null) delete s.producerCut; else s.producerCut = {weeks: v}; }
+    }
     // The seasons ticked in Show info (27 Oct 2026): whole numbers 1-10, once each, ascending, at least two. The app
     // never writes anything else, so anything else is dropped and counted, and a list left with one is dropped
     // whole (fields.byId's season-num already says that one).
@@ -47982,6 +48130,8 @@ export function initLegacyApp() {
       Object.keys(snap.autoNotesOn).forEach(k=>{ if(snap.autoNotesOn[k] === true) autoNotesOn[k] = true; });
     // ⛔ UNCONDITIONAL as well: a file with no key splits no note, every kind shown in both views or neither -- never
     // the previous file's choices.
+    // ⛔ UNCONDITIONAL: a file with no `producerCut` key reads 6 weeks -- never the previous file's number.
+    producerCutWeeks = (isPlainObj(snap.producerCut) && pcCleanWeeks(snap.producerCut.weeks)) || PC_DEFAULT_WEEKS;
     autoNotesView = {};
     if(isPlainObj(snap.autoNotesView))
       Object.keys(snap.autoNotesView).forEach(k=>{

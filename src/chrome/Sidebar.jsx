@@ -371,6 +371,7 @@ export function AutoNotesCard() {
           a note under Waterfall to add it to the Notes column, Excel and the waterfall PDF, and under Month to add it
           to the month view and its PDF. Tick both for both. Phases you add yourself are listed too. Notes you typed
           yourself never change. Holiday notes are chosen holiday by holiday under Holidays, in the Region tab.
+          Producer’s Cut 1 adds one note per episode or block, the number of weeks you set after its last shoot day.
         </InfoHint>
       </h2>
       <div className="side-block autonote-list" />
