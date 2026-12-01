@@ -1,9 +1,10 @@
 # GOVERNANCE-PLAN.md: one rules sheet for SPTCal
 
-**Status:** building (Phases 0-5 done; Phase 6 next) · 24 Nov 2026 · card `governance-sheet`
+**Status:** live (Phases 0-6 done; Phase 6, the drift check, is rule REL-16 and runs at every version cut) · 1 Dec 2026 · card `governance-sheet`
 
-**Progress:** Phases 0-5 done (Phase 4, the rewire, on 23 Nov 2026: §7e; Phase 5, the checker and the hooks, on 24 Nov
-2026: §7f). Phase 6 is next.
+**Progress:** Phases 0-6 done (Phase 4, the rewire, on 23 Nov 2026: §7e; Phase 5, the checker and the hooks, on 24 Nov
+2026: §7f; Phase 6 set up on 1 Dec 2026: §7g). What stays open is ongoing by design: the drift check at each cut, the
+§6 process for new rules, and the known gaps (§7f's last bullet).
 Tracker card `governance-sheet`.
 
 *The rules themselves are GOVERNANCE.md, GOVERNANCE-UI.md and GOVERNANCE-ENG.md, edited by hand. Paths below under
@@ -599,3 +600,17 @@ Downloads, and the template was unpacked only into a session scratchpad. Everyth
   - Not built: OUT-33's optional warning (a new code comment citing an owner ruling with no rule ID).
 - **Still open, outside Phase 5:** OUT-36's host rule waits on the private-repo decision; nothing is held by a permission
   prompt in desktop sessions (REL-1's known mismatch); OUT-35 belongs to Phase 6.
+
+### 7g. ✅ Phase 6: keep it alive (1 Dec 2026)
+
+- The owner asked whether the governance system was done. It was, except that Phase 6's one concrete step, the drift
+  check at each version cut (§6), was written only in this plan, so the next cut would have skipped it.
+- **REL-16** (owner's picker *"Rule + checker warning (Recommended)"*, over a rule held by review only or a sentence in
+  REL-10): at each cut, before its commit, reread the three rules files against CLAUDE.md, HANDOFF's current part and
+  the changelog since the last cut; list disagreements, live plans with steps that have no recorded home, and open
+  "Known mismatch" lines (OUT-35, now done); fix stale docs, put rule changes to the owner; one "Drift check:" line in
+  the cut's changelog entry.
+- **Held by** `tools/check-governance.mjs`: a warning (OUT-31: new checks start as warnings) when package.json's version
+  has a README entry without "Drift check:". From v1.24.0 (`DRIFT_CHECK_FROM`); every earlier cut predates the rule.
+- The rest of Phase 6 is §6's process, which GOVERNANCE.md's intro already states ("How a rule changes"), and the
+  reminder hook from Phase 5 tells running sessions when the rules change.

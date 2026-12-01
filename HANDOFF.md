@@ -6,7 +6,22 @@
 
 *Older entries are in [`handoff/`](handoff/), one file per month, carrying no authority. The rules are GOVERNANCE.md and its two companions; open work is on the feature tracker.*
 
+### 📜 1 Dec 2026: GOVERNANCE PHASE 6 — REL-16, a drift check at every version cut. Branch `governance-drift-check` (worktree `.claude/worktrees/gov-drift-check`, from `origin/main` `874c5a48`)
+- **Why:** the owner asked whether the governance system was done. Phases 0-5 were live; Phase 6's one concrete step,
+  the drift check at each version cut, was written only in GOVERNANCE-PLAN.md, so v1.24.0 would have skipped it.
+- **What:** GOVERNANCE.md **REL-16** (owner's picker *"Rule + checker warning (Recommended)"*). ⭐ **The next version
+  cut (v1.24.0) is the first that owes it:** before the cut's commit, reread the rules against CLAUDE.md, this file's
+  current part and the changelog since v1.23.0; list disagreements, plans whose status says live but have unhomed
+  steps, and open "Known mismatch" lines (REL-1's and TEST-6's history, and any newer); fix stale docs, put rule changes
+  to the owner; write one "Drift check:" line in v1.24.0's changelog entry.
+- **Held by** a warning in `tools/check-governance.mjs` (README entry for package.json's version without "Drift
+  check:", from 1.24.0); never blocks a push.
+- **Tested:** `npm run governance` 0 warnings (tree and `--rev HEAD`), `--self-test` 28/28, and a scratch proof of the
+  warning on seven cases, 7/7 (in the Governance commit's message). No app code: no gate owed (REL-6).
+- **Waiting on the owner:** the merge picker, then the push picker. No approval carries over to the next session.
+
 ### 🧪 24 Nov 2026: THE FOUR GATE TESTS THAT FAILED ALONE, BROUGHT UP TO DATE — tests only, committed on branch `gate-legs-behind-main` (worktree `.claude/worktrees/bold-khayyam-9b9fb5`, from `origin/main` `36c31c15`, rebased onto `8a10a996`, the deploy fix), NOT merged, NOT pushed. Asked for by the Phase 5 session (its trial gate found them). Tracker card `gate-legs-behind-main`.
+- ✅ *Landed 24 Nov 2026: on `main` as `874c5a48` (checked 1 Dec 2026); "Waiting on the owner" (1) below is done.*
 - **No app regression in any of the four.** README "Unreleased — four full-gate tests…" has each cause:
   `notelook` M2 and `dblclickdlg` D10-D12 tested the app from before Hide Holiday in the month editor (21 Nov) and the
   new Help (`#help-overlay` gone, 21-23 Nov); `settingswin` W10 and `sideboxes` S12 depend on whether the machine's
@@ -26,6 +41,7 @@
   question. No approval carries over to the next session.
 
 ### 🚚 24 Nov 2026: THE DEPLOY'S ARTIFACT RACE — fixed in `deploy.yml`, waiting on one push picker. Branch `deploy-artifact-race` (worktree `.claude/worktrees/optimistic-kapitsa-37e8e8`, from `origin/main` `36c31c15`). Asked for by the governance Phase 5 session, which found it in its REL-3 check. Tracker card `deploy-artifact-race`.
+- ✅ *Live 24 Nov 2026: on `main` as `8a10a996`, its deploy green with the Cloudflare step run (checked 1 Dec 2026).*
 - **The fault:** `actions/deploy-pages` lists the run's artifacts about 0.5 s after the upload step ends, and GitHub
   sometimes lists the new `github-pages` artifact later than that, so it stops ("No artifacts named github-pages") and
   the Cloudflare step is skipped. **Every deploy that failed from 19 to 24 Nov was this: 7 of 54 pushes to main.** Each of
