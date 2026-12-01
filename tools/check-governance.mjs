@@ -23,6 +23,9 @@
 // renumbered against main (OUT-33). Everything else warns, and every check added later starts as a warning
 // (OUT-31) until the owner promotes it. Each blocking check has broken samples in tools/governance-samples.mjs.
 //
+// It also holds REL-16 (owner's picker, 1 Dec 2026, "Rule + checker warning"): a version cut's changelog entry
+// says what its drift check found. That one reads README.md and package.json, and only warns.
+//
 // ⚖ RULING, 24 Nov 2026, owner's picker "Warn only" (AGAINST the recommendation, which was to fail): CLAUDE.md over
 // 12 KB or GOVERNANCE.md over 80 KB (the budget proposed in plan §7e) is a warning, never a refusal (OUT-26).
 //
@@ -51,6 +54,9 @@ export const HELD_BY = ['check', 'gate', 'deploy check', 'push guard', 'permissi
 export const PLAN_STATUS = ['planned', 'building', 'live', 'parked', 'dropped', 'replaced'];
 // OUT-34: HANDOFF's live part (everything above its numbered sections). Proposed default; the owner may set it.
 export const HANDOFF_LIVE_BUDGET = 150 * 1024;
+// REL-16: from this version on, a cut's changelog entry carries a "Drift check:" line. Every earlier cut was made
+// before the rule (1 Dec 2026), so none of them is asked for one.
+export const DRIFT_CHECK_FROM = '1.24.0';
 
 // ── Reading a source: the working tree, or one commit ──────────────────────────────────────────────────────
 function git(args, opts = {}) {
@@ -84,7 +90,7 @@ export function loadSource({ rev = null, base = 'origin/main' } = {}) {
     ? (tryGit(['ls-tree', '-r', '--name-only', '-z', rev]) || '').split('\0').filter(Boolean)
     : (tryGit(['ls-files', '-z', '--cached', '--others', '--exclude-standard']) || '').split('\0').filter(Boolean);
   const plans = list.filter(p => /^[A-Z0-9-]+-PLAN\.md$/.test(p));
-  const wanted = [...LINK_FILES, 'HANDOFF.md', ...plans];
+  const wanted = [...LINK_FILES, 'HANDOFF.md', 'README.md', 'package.json', ...plans];
   let files;
   if (rev) files = readAtRev(rev, wanted);
   else { files = new Map(); for (const p of wanted) if (existsSync(p)) files.set(p, readFileSync(p, 'utf8')); }
@@ -398,7 +404,34 @@ export function runChecks(src) {
       }
     }
   }
+
+  // REL-16 · a version cut's changelog entry says what its drift check found. The version is package.json's (one of
+  // the three version files REL-10 bumps together); its entry is README's "## vX.Y.Z — …" section. A version with no
+  // entry yet is not cut, so nothing is asked of it.
+  const pkg = F.get('package.json'), readme = F.get('README.md');
+  let version = null;
+  try { version = pkg ? JSON.parse(pkg).version : null; } catch { warn('REL-16 drift check', 'package.json does not parse: no version to check'); }
+  if (version && readme && versionAtLeast(version, DRIFT_CHECK_FROM)) {
+    const esc = version.replace(/\./g, '\\.');
+    const head = new RegExp(`^## v${esc}(?![\\d.])[^\\n]*$`, 'm').exec(readme);
+    if (head) {
+      const rest = readme.slice(head.index + head[0].length);
+      const next = /^## /m.exec(rest);
+      const entry = next ? rest.slice(0, next.index) : rest;
+      if (!/Drift check:/.test(entry)) warn('REL-16 drift check', `README.md:${lineOf(readme, head.index)}: v${version}'s changelog entry has no "Drift check:" line: reread the rules against CLAUDE.md, HANDOFF and this version's changelog, list live plans with unhomed steps and open "Known mismatch" lines, and say what was found (REL-16)`);
+    }
+  }
   return out;
+}
+
+// "1.24.0" >= "1.23.9": numeric, part by part.
+export function versionAtLeast(v, min) {
+  const a = String(v).split('.').map(Number), b = String(min).split('.').map(Number);
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    const x = a[i] || 0, y = b[i] || 0;
+    if (x !== y) return x > y;
+  }
+  return true;
 }
 
 export function planStatus(text) {

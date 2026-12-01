@@ -501,6 +501,10 @@ Dates: 2026-11-04
 Ruled: 2026-11-23, review page: Accept
 - 2026-11-23: from the outside-framework review (OUT-4), accepted by the owner on the review page.
 
+### REL-16 · Every version cut includes a drift check
+Ruled: 2026-12-01, picker: Rule + checker warning (as recommended)
+- 2026-12-01: GOVERNANCE-PLAN's Phase 6 ("the drift check at each version cut", §6) with accepted proposal OUT-35's two additions (live plans with unhomed steps, open "Known mismatch" lines), made a rule when the owner asked whether the governance system was done and it was found written only in the plan. The owner picked the form with a checker warning over a rule held by review only or a sentence added to REL-10. Exempt: v1.23.0 and earlier, cut before the rule.
+
 ## WORK: How we work together
 
 ### WORK-1 · Explain how it will work, and plan with rulings, before building
@@ -747,7 +751,7 @@ Nothing is held by a **permission prompt** (desktop sessions ignore the rules in
 - **OUT-32 · Phase 5 · A status line on every plan**: One line under each plan's title: planned, building, live in vX.Y.Z, parked, dropped or replaced (date and tracker card); backfilled once. The checker warns on a missing or unknown status and prints a table of all plans on request (printed, never committed).
 - **OUT-33 · Phase 5 · Compare against the last published rules**: The checker reads the rules file on main and fails if a rule ID vanished or was renumbered (struck rules must stay); with nothing to compare it says "no comparison made". Optional warning: a newly added code comment citing an owner ruling but no rule ID.
 - **OUT-34 · Phase 5 · A size warning on HANDOFF's live part**: Warn when the part above HANDOFF's numbered sections passes a set size, and when the START HERE heading's date is older than the newest entry.
-- **OUT-35 · Phase 6 · The drift check covers plans and mismatches**: At each version cut the drift check also lists plans marked live with steps that have no recorded home, and open "Known mismatch" lines.
+- **OUT-35 · Phase 6 · The drift check covers plans and mismatches**: At each version cut the drift check also lists plans marked live with steps that have no recorded home, and open "Known mismatch" lines. *Done 2026-12-01: part of REL-16.*
 - **OUT-36 · Host rule protecting main**: Turn on the code host's rule that blocks force-pushing and deleting main, with no required reviews (there's no second person, and an agent never counts as one). On a private repo it needs a paid plan, so it waits on the private-repo decision.
 - **OUT-39 · "Held by" in a short fixed vocabulary**: Held by is one of: check, gate, deploy check, push guard, permission prompt, host rule, reminder, review only. Only the real mechanisms get a date they were seen to work; the "review only" rules are listed once for the owner as known gaps.
 - **OUT-40 · Test the checker on broken samples**: Give the checks that block a push two or three deliberately broken samples each; the push guard gets its own one-time proof.

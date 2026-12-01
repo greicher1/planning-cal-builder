@@ -42,7 +42,7 @@ Loaded in every session (this file):
 - [FRZ: The frozen surface](#frz) (18)
 - [FILE: Saved calendars](#file) (21)
 - [SEC: Confidentiality, security, hosting](#sec) (11)
-- [REL: Shipping and releases](#rel) (15)
+- [REL: Shipping and releases](#rel) (16)
 - [WORK: How we work together](#work) (27)
 
 Read before that kind of work (titles at the end of this file):
@@ -394,6 +394,10 @@ After a deploy timeout, check the deployments list before pushing again. Never r
 ### REL-15 · Never route around a guard ⚖
 A session never gets past a block another way: no skipping hooks, no changing where git looks for hooks, no pushing by another route (the code host's API, its web editor, starting the deploy workflow) when a push is refused or asked, and nothing done by script that a permission prompt refused. A block is a question for the owner. If a check wrongly refuses real work, show the exact output and fix the check, with a test, as its own change.
 <br>*Why:* The planned push guard is a hook one flag can skip; without this rule it's a promise again. · *Ruled:* 2026-11-23, review page: Accept
+
+### REL-16 · Every version cut includes a drift check ⚖
+At each version cut, before its commit, reread GOVERNANCE.md and its two companions against CLAUDE.md, HANDOFF's current part and every changelog entry since the last cut, and list three things: anything that disagrees with a rule; every plan whose status line says live but has steps with no recorded home (a tracker card, a HANDOFF line or a later plan); and every open "Known mismatch" line. Fix a plainly stale doc in the cut and say so; anything that would change a rule goes to the owner by picker. The cut's changelog entry carries one "Drift check:" line saying what was found and fixed, or that nothing disagreed.
+<br>*Why:* The seven contradictions found in November 2026 each came from a rule kept in two places that drifted unnoticed for weeks; a version cut is a regular stop where a reread is cheap. · *Ruled:* 2026-12-01, picker: Rule + checker warning (as recommended) · *Held by:* check (the governance checker warns when the current version's changelog entry has no "Drift check:" line), seen 2026-12-01
 
 <a id="work"></a>
 ## WORK: How we work together
