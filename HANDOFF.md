@@ -6,7 +6,7 @@
 
 *Older entries are in [`handoff/`](handoff/), one file per month, carrying no authority. The rules are GOVERNANCE.md and its two companions; open work is on the feature tracker.*
 
-### ⏳ 2 Dec 2026: A RECENT CALENDAR CHROME DOESN'T ANSWER FOR SAYS SO AFTER 5 s. Branch `resume-card-fix` (worktree `.claude/worktrees/resume-card-fix`, from `origin/main` `50726e38`; `node_modules` is a symlink, unlink it before `git worktree remove`). Committed on the branch, NOT merged, NOT pushed. Tracker card `recents-click-dead`
+### ✅ 2 Dec 2026: A RECENT CALENDAR CHROME DOESN'T ANSWER FOR SAYS SO AFTER 5 s. Branch `resume-card-fix` (worktree `.claude/worktrees/resume-card-fix`, from `origin/main` `50726e38`; `node_modules` is a symlink, unlink it before `git worktree remove`). ✅ **LIVE at `8bbc16cd`** (owner's picker *"Push and deploy"*; deploy run 46953256007 green, Cloudflare step included; the GitHub Pages file is byte-identical to the tested build, sha256 `10498ddf…`). Tracker card `recents-click-dead`
 - **Owner:** *"pick up where you left off seems to be not working in the live app"*, *"also clicking other recent calendars doesnt work"*;
   nothing at all happened, no prompt, no message, File menu's list too.
 - **Not reproducible here, so diagnosed in the owner's console** (installed app, v1.23.0). Everything else was ruled out
