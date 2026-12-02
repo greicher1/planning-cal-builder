@@ -96,8 +96,9 @@ window.addEventListener('load', function () { (async function () {
     await step('F2', async function () {
       saved = await save();
       var s = JSON.parse(saved);
-      kase('F2', 'Save writes autoNotesOn {postEnd: true} and nothing else in it',
-           JSON.stringify(s.autoNotesOn) === JSON.stringify({ postEnd: true }), { autoNotesOn: s.autoNotesOn });
+      // Since 2 Dec 2026 a new calendar also ticks Producer's Cut 1 (t/producercut.js), through the same function.
+      kase('F2', 'Save writes autoNotesOn {postEnd: true, producerCut1: true} and nothing else in it',
+           JSON.stringify(s.autoNotesOn) === JSON.stringify({ postEnd: true, producerCut1: true }), { autoNotesOn: s.autoNotesOn });
     });
 
     await step('F3', async function () {

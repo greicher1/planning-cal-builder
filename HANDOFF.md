@@ -832,7 +832,7 @@
 - ⛔ **For every later session:** a release users would care about adds an entry to `src/whats-new.js` (CLAUDE.md's
   changelog rules say what qualifies). The bar needs nothing.
 
-### 🎬 19 Nov 2026: PRODUCER'S CUT 1, 6 WEEKS AFTER EACH EPISODE WRAPS — BUILDING on branch `producers-cut` (worktree `.claude/worktrees/producers-cut`; merged up to `origin/main` 2 Dec 2026), not gated, not merged: `PRODUCERS-CUT-PLAN.md`, ⛔ LOCAL ONLY (owner, 19 Nov 2026: *"dont push the plan to git, keep it local"*; listed in `.git/info/exclude`, so it is in the main checkout only and a worktree will not have it: copy it in by hand). Tracker card `post-milestones`.
+### 🎬 19 Nov 2026: PRODUCER'S CUT 1, 6 WEEKS AFTER EACH EPISODE WRAPS — FINISHED on branch `producers-cut` (worktree `.claude/worktrees/producers-cut`; merged up to `origin/main` 2 Dec 2026): leg `producercut` 11/11 and in `gate.sh`, changelog and What's New written; full gate and merge pending: `PRODUCERS-CUT-PLAN.md`, ⛔ LOCAL ONLY (owner, 19 Nov 2026: *"dont push the plan to git, keep it local"*; listed in `.git/info/exclude`, so it is in the main checkout only and a worktree will not have it: copy it in by hand). Tracker card `post-milestones`.
 - **The ask:** the executives' review (17 Nov) wanted the first cut on the calendar (typed by hand at Production week 12
   so far). The post executive's answer (19 Nov): on average 6 weeks from the completion of filming of an episode or
   block to the first studio cut, counted from the unit's OWN wrap, not from the Post phase (confirmed with the owner).
@@ -858,6 +858,12 @@
   from the unit's OWN last shoot day; its Tandem days do not count. The owner's case: an episode wrapping Fri 9/24/27 read
   11/9/27 because of 2 Tandem days (Mon 9/27, Tue 9/28); it now reads 11/5/27. `producerCutNotes()` no longer runs
   `appendDoubleUps()`, and the card's line reads "weeks after each episode's last shoot day". Tried on localhost.
+- **Finished (owner: *"Finish it"*, 2 Dec 2026):** leg `producercut` P1-P11 (new calendar on, month all four, waterfall
+  101 alone, Tandem not counted, "Show in waterfall" on 103, `producerCut.sheet` saved and restored unconditionally, the
+  card's box, the weeks box, a hiatus, an old file), red on three mutants; in `gate.sh` beside `autonotephases`.
+  `finaldelivery` F2 now expects `{postEnd, producerCut1}` (it is not in `gate.sh`). lib.js's `sptcal.finalDeliveryTest`
+  key keeps BOTH kinds off in every other leg, so no baseline moves. State row in HOW-IT-WORKS.md; README and What's New
+  (`2026-12-02`). NOT covered: Blocks mode labels (P5 of the plan) and two cuts in one week through a typed note (P11).
 - ⚠️ **Merging main in (2 Dec 2026):** main's `newCalendarAutoNotesOn()` (Final Delivery on for New) and this branch's
   New tick met in two places; both now go through `newCalendarAutoNotesOn()`, which returns `{postEnd, producerCut1}`
   (and `{}` under the harness's `sptcal.finalDeliveryTest = 'off'`, so fresh-app legs get neither).

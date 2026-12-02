@@ -24,6 +24,24 @@ way a user would notice or a future session would need to return to. See
 REL-9 and REL-10 in [`GOVERNANCE.md`](GOVERNANCE.md) for when and how.
 
 <!-- Newest first. Add new entries directly under this line. -->
+### Unreleased — Producer's Cut 1: an automatic note six weeks after each episode wraps (2 Dec 2026)
+
+The executives' review (17 Nov 2026) asked for the first cut on the calendar, and post's answer was on average six weeks
+from the completion of filming of an episode or block. Now a NEW calendar has one automatic note per episode (Episodes)
+or block (Blocks), "101 Producer's Cut 1 to SPT" (the owner's wording), six working weeks after that unit's own last
+shoot day: a day inside an all-phase hiatus is not counted, and a weekend, holiday or hiatus landing moves to the next
+working day. Settings › Automatic notes has its row (a Waterfall and a Month box, and the number of weeks, default 6).
+The owner's calls, 2 Dec 2026: the Waterfall shows only the FIRST episode's note by default and the Month view every
+episode's; a later one is turned on from its Month view editor's new "Show in waterfall" switch and stays on; and the
+six weeks start from the episode's own wrap, not its Tandem days (an episode wrapping Fri 9/24/27 with Tandem days on
+9/27-9/28 is due 11/5/27, not 11/9/27).
+
+Saved calendars open exactly as before: the kind is opt-in, so a file saved without it has no note. New key
+`producerCut: {weeks?, sheet?}`, absent at the defaults. No frozen edit: the notes reach the grid, the month view, Excel
+and both PDFs as every automatic note does. Verified: new leg `producercut` 11/11 (red on three mutants: no first-only
+rule P3-P10, Tandem counted P4, conditional restore P7), in `gate.sh` beside `autonotephases`; `finaldelivery` 4/4 with
+F2 now expecting both kinds on a new calendar; tried by hand on localhost. On What's New (`2026-12-02`).
+
 ### Unreleased — a recent calendar Chrome doesn't answer for says so after 5 seconds (2 Dec 2026)
 
 The owner: clicking "Pick up where you left off", or any other recent calendar on the start screen or in the File menu,

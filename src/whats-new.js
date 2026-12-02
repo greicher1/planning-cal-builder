@@ -17,6 +17,16 @@
 //     machine remembers as seen (localStorage 'sptcal.whatsNew'), so never change an id once it has shipped.
 export const WHATS_NEW = [
   {
+    id: '2026-12-02',
+    date: '2 Dec 2026',
+    items: [
+      {
+        title: 'Producer’s Cut 1 on the calendar',
+        text: 'New calendars get an automatic note for each episode or block, six weeks after it finishes shooting. The Waterfall shows the first one; the Month view shows them all. Change the number of weeks or switch it off in Settings › Automatic notes, and click a note in the Month view to show it in the Waterfall too.',
+      },
+    ],
+  },
+  {
     id: '2026-11-23',
     date: '23 Nov 2026',
     items: [

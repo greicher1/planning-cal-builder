@@ -1823,6 +1823,11 @@ done
 # key with only the phase's own new ids, a rename and a blank name, Days and Dates units, Hide in waterfall, removal
 # pruning its ticks (undo brings them back, a new phase starts unticked), and Load. Red on two mutants (no custom
 # edges: C1, C2, C4-C8; no prune: C7).
+# producercut (owner, 19 Nov and 2 Dec 2026) is Producer's Cut 1, one automatic note per episode six working weeks after
+# its OWN last shoot day: on for a new calendar, every episode in the month view, only the first in the waterfall (R9),
+# Tandem days not counted (R3 reversed), a later one turned on from its month editor and saved as producerCut.sheet,
+# Load restoring it unconditionally, the card's Waterfall box, the weeks box, an all-phase hiatus, and an old file.
+# Red on three mutants (no first-only rule: P3-P10; Tandem counted: P4; conditional restore: P7).
 # seasons (owner, 27 Oct 2026) is two or more seasons ticked in Show info's Season dropdown: the native #season-num
 # (the first ticked) opening SeasonPop's id-less checkbox rows by mouse and keyboard, the field reading "Seasons 3 & 4",
 # "S3 & S4" / "S3, S4 & S5" in the waterfall and month titles, Excel's page header
@@ -2421,7 +2426,7 @@ for AFSPEC in pwagate:-:120 pwagatelogic:-:120 cfmove:-:180 whatsnew:-:240 setti
               monthlayout:halfdays:150 monthlayout:halfmarks:150 \
               mvmenu:halfdays:150 wfmenu:halfdays:400 \
               mvnotes:-:600 mvnotes:mvnotes:600 labelsetup:halfdays:600 \
-              phiatusnum:-:300 autonotekinds:-:300 autonotephases:-:400 seasons:-:400 phasecolors:-:300 calrange:-:300 \
+              phiatusnum:-:300 autonotekinds:-:300 autonotephases:-:400 producercut:-:600 seasons:-:400 phasecolors:-:300 calrange:-:300 \
               prepreptitle:-:200 \
               mvhdroff:-:400 \
               mvbarsize:mvnotes:900 mvbarsize:hiatus-blanklabel:900 \

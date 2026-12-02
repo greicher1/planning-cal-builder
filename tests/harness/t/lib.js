@@ -37,7 +37,8 @@
     }).observe(document.documentElement, {childList: true, subtree: true});
   } catch(e){}
 })();
-// ⭐ POST'S "FINAL DELIVERY" STARTS OFF IN EVERY LEG BUT ITS OWN. A NEW calendar starts with it ticked for users
+// ⭐ POST'S "FINAL DELIVERY" STARTS OFF IN EVERY LEG BUT ITS OWN. So does PRODUCER'S CUT 1 (2 Dec 2026), which a new calendar
+// also ticks through the same key; t/producercut.js removes it too. A NEW calendar starts with it ticked for users
 // (owner, 19 Nov 2026), and every leg builds on a new calendar: the reference calendar (buildFixture) and the baselines
 // cut from it were cut without that note in Post's last week. The app reads this localhost-only key at the boot and at
 // New (newCalendarAutoNotesOn); t/finaldelivery.js removes it at its top, before the app, so it tests the users' default.
