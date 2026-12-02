@@ -24,6 +24,25 @@ way a user would notice or a future session would need to return to. See
 REL-9 and REL-10 in [`GOVERNANCE.md`](GOVERNANCE.md) for when and how.
 
 <!-- Newest first. Add new entries directly under this line. -->
+### Unreleased — a recent calendar Chrome doesn't answer for says so after 5 seconds (2 Dec 2026)
+
+The owner: clicking "Pick up where you left off", or any other recent calendar on the start screen or in the File menu,
+did nothing at all in the installed app. Found in the owner's own console: Chrome's file access had wedged, so its
+permission check and file read never answered for any stored file, not even with an error, and SPTCal waited for ever
+without a word. Quitting Chrome cleared it. SPTCal's own code was fine (identical to `main`, and loading normally on
+localhost). Then: *"add the dialogue when chrome doesnt respond"*, *"do it in 5 seconds"*.
+
+Now every call Chrome answers by itself on the way to loading a stored file (the permission check, the read, and the
+write check for a double-clicked file or a recovered backup) gets 5 seconds (`fileAnswerOrGiveUp`, `FILE_ANSWER_MS` in
+`app.js`). Past that the app says *"Chrome didn't respond when SPTCal asked to load "<file>". This happens now and then,
+and restarting Chrome fixes it."*, then how: Command + Q on a Mac, close every Chrome window on Windows. A late answer is
+ignored, so nothing loads behind the message, and the file stays in the recent list. Chrome's own permission prompt is
+never timed: it waits for the person. Verified: new leg `fileanswer` 7/7 (6 of 7 red on `origin/main` `50726e3`: silence
+for 12 s and the late file loading out of nowhere), in `gate.sh` beside `startrecents`; `startrecents` 10/10, `firstrun`
+21/21, `nofsa` 7/7, `recoverfail` all four modes, `restore` identical to its baseline, `npm run check` 47/47, and by hand
+with a real mouse in the browser pane. Chrome only; nothing frozen, nothing saved, no output changes. Not on What's New
+(a small fix, a message only).
+
 ### Unreleased — four full-gate tests brought up to date with the live app (24 Nov 2026)
 
 The governance trial gate (24 Nov 2026, on the build that is live, sha256 `6e8bdfc1…`) found four tests that fail on

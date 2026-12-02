@@ -2362,6 +2362,10 @@ done
 # startrecents (owner, 16 Nov 2026, version 7 of mockups/start-recents.html): the recents on an empty start as two cards,
 #   the last calendar's own card and "Other recent calendars" with Load…, one file and none, names without .sptcal, the
 #   when-lines, a row's click loading it; 7 of 10 red on releases/v1.15.0.html (C1-C4, L2, O1, O0).
+# fileanswer (owner, 2 Dec 2026: "add the dialogue when chrome doesnt respond", "do it in 5 seconds"): a recent calendar
+#   whose file Chrome never answers for (permission or read) says "Chrome didn't respond" after 5 s instead of waiting
+#   silently for ever; a late answer is ignored, the files stay in the list, a good file still loads, the File menu's
+#   list too. 6 of 7 red on origin/main 50726e3 (all but E0).
 # help (23 Nov 2026; the new Help window, src/help/): the ONE leg for all of Help, on help-demo. It opens, every article
 #   opens under its own title with its pictures and nothing "being written", search (and Esc), the Month-only switch,
 #   Help's controls change nothing in the calendar (no field, no Undo step), every Show me rings its control, ? opens the
@@ -2497,7 +2501,7 @@ for AFSPEC in pwagate:-:120 pwagatelogic:-:120 cfmove:-:180 whatsnew:-:240 setti
               swapsingleshift:swap-holds:200 swapsingleyears:stintswap-chained:200 swapnewphase:swap-holds:300 \
               swapsingleorders:swapsingle-orders:200 \
               comparebreaks:compare-send:300 exportnames:compare-send:300 filenamelist:compare-send:300 \
-              firstrun:-:240 startrecents:-:240; do
+              firstrun:-:240 startrecents:-:240 fileanswer:-:120; do
   AFLEG="${AFSPEC%%:*}"; AFREST="${AFSPEC#*:}"; AFSTATE="${AFREST%%:*}"; AFSECS="${AFREST#*:}"
   [[ $AFSTATE == - ]] && AFSTATE=""
   HARNESS_PAGE="$PAGE" HARNESS_STATE="$AFSTATE" "$HERE/run.sh" "$AFLEG" "$AFSECS" >/dev/null 2>&1

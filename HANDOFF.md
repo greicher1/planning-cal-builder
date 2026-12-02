@@ -6,6 +6,32 @@
 
 *Older entries are in [`handoff/`](handoff/), one file per month, carrying no authority. The rules are GOVERNANCE.md and its two companions; open work is on the feature tracker.*
 
+### ⏳ 2 Dec 2026: A RECENT CALENDAR CHROME DOESN'T ANSWER FOR SAYS SO AFTER 5 s. Branch `resume-card-fix` (worktree `.claude/worktrees/resume-card-fix`, from `origin/main` `50726e38`; `node_modules` is a symlink, unlink it before `git worktree remove`). Committed on the branch, NOT merged, NOT pushed. Tracker card `recents-click-dead`
+- **Owner:** *"pick up where you left off seems to be not working in the live app"*, *"also clicking other recent calendars doesnt work"*;
+  nothing at all happened, no prompt, no message, File menu's list too.
+- **Not reproducible here, so diagnosed in the owner's console** (installed app, v1.23.0). Everything else was ruled out
+  in order: the noise in the console is the owner's Chrome extensions (Redirect Blocker, ZeeDrop, Merlin, Grammarly…;
+  Redirect Blocker's code was read: it only touches `<a>` links and was off); the click reached the document; SPTCal's
+  delegated handler was attached (`getEventListeners(document)`) and its source was byte for byte `main`'s; no dialog was
+  hidden. Then a direct probe: `queryPermission()` AND `getFile()` on all three stored handles gave **no answer after 5 s**,
+  neither value nor error. Chrome's file access had wedged; **a full Chrome quit (Command + Q) fixed it**.
+- 📖 **The probe, for next time** (paste in the installed app's console, ⌥⌘I): open IndexedDB `spt-planning-cal` /
+  `handles` / `recentFiles` and race each `handle.queryPermission({mode:'readwrite'})` and `handle.getFile()` against a 5 s
+  timer. My first probe patched `FileSystemFileHandle.prototype` and logged only AFTER a call settled, so a hang looked
+  like "never called": log at the call, not at the answer.
+- **The fix (owner: "add the dialogue when chrome doesnt respond", "do it in 5 seconds"):** `fileAnswerOrGiveUp()` +
+  `FILE_ANSWER_MS = 5000` + `sayChromeDidNotAnswer()` beside `openRecentFile`. Timed: the permission query, `getFile()`,
+  `file.text()`, and the write-access query for a launched file and in backup recovery (no answer = no write access, Save
+  asks). ⛔ Never `requestPermission()`: it waits for the person. A late answer is ignored; the file stays in recents
+  (`openHandle` still drops a NEW launched entry that did not load, as before). Words on Mac/Windows per COPY-12, keys in
+  words (the owner did not know the ⌥ glyph).
+- **Proof:** leg `fileanswer` 7/7 (6/7 red on `50726e38`), wired into `gate.sh` beside `startrecents`; `startrecents`
+  10/10, `firstrun` 21/21, `nofsa` 7/7, `recoverfail` newer/damaged/throws/scen, `restore` = baseline, `npm run check`
+  47/47; by hand in the pane with a real mouse (screenshot in the session). Chrome-only change: check + targeted legs, no
+  full gate. Not on What's New (a small fix).
+- **Not done:** Save, autosave and the stamp check also call Chrome's file API and could hang the same way; not asked
+  for, left as they are.
+
 ### 📜 1 Dec 2026: GOVERNANCE PHASE 6 — REL-16, a drift check at every version cut. Branch `governance-drift-check` (worktree `.claude/worktrees/gov-drift-check`, from `origin/main` `874c5a48`)
 - **Why:** the owner asked whether the governance system was done. Phases 0-5 were live; Phase 6's one concrete step,
   the drift check at each version cut, was written only in GOVERNANCE-PLAN.md, so v1.24.0 would have skipped it.

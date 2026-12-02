@@ -38940,7 +38940,8 @@ export function initLegacyApp() {
     let needsWrite = false;
     if(entry){
       // A new window has no gesture, so it can only ASK whether it may write; Save asks the user (one click).
-      try { needsWrite = (await entry.handle.queryPermission({ mode: 'readwrite' })) !== 'granted'; }
+      // No answer from Chrome (fileAnswerOrGiveUp) counts as no write access: Save then asks for it.
+      try { needsWrite = (await fileAnswerOrGiveUp(entry.handle.queryPermission({ mode: 'readwrite' }))) !== 'granted'; }
       catch(e){ needsWrite = true; }
     }
     return { key: x.key, b, entry, needsWrite };
@@ -39558,6 +39559,31 @@ export function initLegacyApp() {
   // <script id="saved-state"> JSON, inject it into the live document, and replay it.
   // opts.launched: the handle came from the OS (a double-clicked .sptcal, via launchQueue) rather
   // than from a click in this window. See openLaunchedFiles().
+  // ⭐ WHEN CHROME DOESN'T ANSWER (owner, 2 Dec 2026: "add the dialogue when chrome doesnt respond", "do it in 5
+  // seconds"). Seen on the owner's Mac in the installed app: Chrome's file access had wedged, so queryPermission() and
+  // getFile() on every stored file link never settled, with neither an answer nor an error. A click on a recent calendar
+  // (the start cards, the File menu) then did nothing at all, for ever, and said nothing. Quitting Chrome cleared it.
+  // So each call Chrome answers BY ITSELF gets FILE_ANSWER_MS; past it the user is told what happened and what fixes it,
+  // and a late answer is ignored (the click is long over, and loading then would replace the screen out of nowhere).
+  // ⛔ Never requestPermission(): that one waits for the PERSON to answer Chrome's own prompt, which may take any time.
+  const FILE_ANSWER_MS = 5000;
+  const FILE_NO_ANSWER = { noAnswer: true };
+  function fileAnswerOrGiveUp(promise){
+    let timer;
+    const giveUp = new Promise(res => { timer = setTimeout(() => res(FILE_NO_ANSWER), FILE_ANSWER_MS); });
+    promise.catch(() => {});   // a refusal that arrives after we gave up is not an unhandled rejection
+    return Promise.race([promise, giveUp]).finally(() => clearTimeout(timer));
+  }
+  function sayChromeDidNotAnswer(name){
+    // Keys in words, as COPY-12 asks per platform: the owner did not know the ⌥ glyph, so no glyphs here.
+    const fix = platformIsMac()
+      ? 'Quit Chrome completely (press Command + Q), then reopen SPTCal and try again.'
+      : 'Close every Chrome window, then reopen SPTCal and try again.';
+    uiAlert('Chrome didn’t respond when SPTCal asked to load “' + name + '”. This happens now and then, and restarting Chrome fixes it.\n\n' + fix,
+      { title: 'Chrome didn’t respond' });
+    return false;
+  }
+
   async function openRecentFile(entry, opts){
     if(!entry || !entry.handle) return;
     const launched = !!(opts && opts.launched);
@@ -39567,7 +39593,8 @@ export function initLegacyApp() {
     // Write access is checked once the file has loaded (needsWrite below); the first Save asks.
     if(!launched){
       try {
-        const q = await entry.handle.queryPermission({ mode: 'readwrite' });
+        const q = await fileAnswerOrGiveUp(entry.handle.queryPermission({ mode: 'readwrite' }));
+        if(q === FILE_NO_ANSWER) return sayChromeDidNotAnswer(entry.name);
         if(q !== 'granted'){
           const p = await entry.handle.requestPermission({ mode: 'readwrite' });
           if(p !== 'granted'){ uiAlert('Permission to load that file was declined.'); return; }
@@ -39577,8 +39604,10 @@ export function initLegacyApp() {
 
     let text, stamp = null;
     try {
-      const file = await entry.handle.getFile();
-      text = await file.text();
+      const file = await fileAnswerOrGiveUp(entry.handle.getFile());
+      if(file === FILE_NO_ANSWER) return sayChromeDidNotAnswer(entry.name);
+      text = await fileAnswerOrGiveUp(file.text());
+      if(text === FILE_NO_ANSWER) return sayChromeDidNotAnswer(entry.name);
       // The file as we READ it is the baseline a later Save compares against (audit M-6).
       stamp = { lastModified: file.lastModified, size: file.size };
     }
@@ -39589,7 +39618,8 @@ export function initLegacyApp() {
     // rather than assume. Asked HERE, before the restore below, because that block must not await.
     let needsWrite = false;
     if(launched){
-      try { needsWrite = (await entry.handle.queryPermission({ mode: 'readwrite' })) !== 'granted'; }
+      // No answer from Chrome (fileAnswerOrGiveUp) counts as no write access: Save then asks for it.
+      try { needsWrite = (await fileAnswerOrGiveUp(entry.handle.queryPermission({ mode: 'readwrite' }))) !== 'granted'; }
       catch(e){ needsWrite = true; }
     }
 
