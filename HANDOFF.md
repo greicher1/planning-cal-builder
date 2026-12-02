@@ -854,6 +854,10 @@
   every unit and, ticked, resets the waterfall to the first unit alone. Tried on localhost (4 episodes): waterfall 101
   only, month 101-104, 103 turned on shows in the waterfall and saves `{sheet: ["ep3"]}`, the card box off/on goes back
   to 101 alone. NOT checked: undo, the Blocks mode, a shooting order change, legs, the gate.
+- ⛔ **R3 REVERSED (owner's picker, 2 Dec 2026, *"Episode's own wrap"*, against the recommendation):** the 6 weeks count
+  from the unit's OWN last shoot day; its Tandem days do not count. The owner's case: an episode wrapping Fri 9/24/27 read
+  11/9/27 because of 2 Tandem days (Mon 9/27, Tue 9/28); it now reads 11/5/27. `producerCutNotes()` no longer runs
+  `appendDoubleUps()`, and the card's line reads "weeks after each episode's last shoot day". Tried on localhost.
 - ⚠️ **Merging main in (2 Dec 2026):** main's `newCalendarAutoNotesOn()` (Final Delivery on for New) and this branch's
   New tick met in two places; both now go through `newCalendarAutoNotesOn()`, which returns `{postEnd, producerCut1}`
   (and `{}` under the harness's `sptcal.finalDeliveryTest = 'off'`, so fresh-app legs get neither).

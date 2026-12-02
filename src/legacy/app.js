@@ -18530,20 +18530,17 @@ export function initLegacyApp() {
   // ⭐ PRODUCER'S CUT 1: THE DATES (see PC_KIND; PRODUCERS-CUT-PLAN.md rulings R2-R7). computeSchedule() calls this while
   // the switch is on, with its own segments (Production's shootDays already simulated) and all-phase hiatuses. For every
   // unit productionUnits() lays on the shoot, in shooting order:
-  //   wrap  its last shoot day, or its last Tandem day when that is later (R3): appendDoubleUps() is run on a COPY of the
-  //         segment list, so there is one copy of the Tandem rule and the real schedule gains nothing here;
+  //   wrap  its OWN last shoot day. ⛔ Its Tandem days do NOT count (owner, 2 Dec 2026, picker "Episode's own wrap", which
+  //         REVERSES the plan's R3): an episode wrapping Fri 9/24/27 with Tandem days on Mon 9/27 and Tue 9/28 is due
+  //         Fri 11/5/27, not Tue 11/9/27, so the note always sits on the wrap's weekday unless a hiatus or holiday moves it;
   //   due   producerCutWeeks x 7 days after wrap, a day inside an all-phase hiatus not counted (R4), then moved to the
   //         next working day (isUnitWorkDay: Mon-Fri, no enabled holiday, no all-phase hiatus).
   // Returns [{date, label, kind}] in date order. A due date past the calendar's weeks is dropped by addNote, as any is.
   function producerCutNotes(segments, hiatuses, state){
     const prod = (segments || []).find(s=> s.key === 'production');
     if(!prod || !prod.shootDays || !prod.shootDays.length) return [];
-    const tmp = {segments: segments.slice()};
-    const U = productionUnits(tmp);
+    const U = productionUnits({segments});
     if(!U || !U.units.length) return [];
-    appendDoubleUps(tmp, state, hiatuses);
-    const du = duSegOf(tmp), duLast = new Map();
-    if(du) du.dus.forEach(d=> duLast.set(d.id, d.lastDay));
     const his = hiatuses || [];
     const ctx = {holidayIsos: new Set(fullHolidayList(state.unionCountry).filter(h=> h.enabled).map(h=> h.date)),
                  hiatuses: his, ownHi: null};
@@ -18554,9 +18551,7 @@ export function initLegacyApp() {
     U.units.forEach(u=>{
       if(!u.days.size) return;
       const days = Array.from(u.days);   // added in shoot order, so the last is its last day
-      let wrap = parseDateUTC(days[days.length - 1]);
-      const t = duLast.get(u.id);
-      if(t && t > wrap) wrap = t;
+      const wrap = parseDateUTC(days[days.length - 1]);
       let d = wrap, n = 0, safety = 0;
       while(n < producerCutWeeks * 7 && safety++ < MAX_WEEKS * 7){ d = addDays(d, 1); if(!inHiatus(d)) n++; }
       while(!isUnitWorkDay(d, ctx) && safety++ < MAX_WEEKS * 7) d = addDays(d, 1);
@@ -32227,7 +32222,7 @@ export function initLegacyApp() {
   // The weeks line's words, for the calendar's units.
   function pcWeeksText(){
     return (producerCutWeeks === 1 ? ' week' : ' weeks') + ' after each ' + (isBlocksMode() ? 'block' : 'episode')
-      + '’s last shoot day, Tandem days included';
+      + '’s last shoot day';
   }
   function reflectAutoNoteKinds(){
     const host = document.querySelector('.autonote-list');
