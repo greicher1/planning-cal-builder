@@ -832,7 +832,7 @@
 - ⛔ **For every later session:** a release users would care about adds an entry to `src/whats-new.js` (CLAUDE.md's
   changelog rules say what qualifies). The bar needs nothing.
 
-### 🎬 19 Nov 2026: PRODUCER'S CUT 1, 6 WEEKS AFTER EACH EPISODE WRAPS — PLANNED, nothing built: `PRODUCERS-CUT-PLAN.md`, ⛔ LOCAL ONLY (owner, 19 Nov 2026: *"dont push the plan to git, keep it local"*; listed in `.git/info/exclude`, so it is in the main checkout only and a worktree will not have it: copy it in by hand). Tracker card `post-milestones`.
+### 🎬 19 Nov 2026: PRODUCER'S CUT 1, 6 WEEKS AFTER EACH EPISODE WRAPS — BUILDING on branch `producers-cut` (worktree `.claude/worktrees/producers-cut`; merged up to `origin/main` 2 Dec 2026), not gated, not merged: `PRODUCERS-CUT-PLAN.md`, ⛔ LOCAL ONLY (owner, 19 Nov 2026: *"dont push the plan to git, keep it local"*; listed in `.git/info/exclude`, so it is in the main checkout only and a worktree will not have it: copy it in by hand). Tracker card `post-milestones`.
 - **The ask:** the executives' review (17 Nov) wanted the first cut on the calendar (typed by hand at Production week 12
   so far). The post executive's answer (19 Nov): on average 6 weeks from the completion of filming of an episode or
   block to the first studio cut, counted from the unit's OWN wrap, not from the Post phase (confirmed with the owner).
@@ -845,6 +845,18 @@
   included, although the repo is still public. Next: build it on its own branch.
 - ⚠️ **Learned:** every automatic-note kind was one note per calendar, and its name, Delete, drag and
   `followLineId()` (`'k:' + kind`) all assume it. This kind is one per unit, so the plan gives each a per-unit answer.
+- **R9 (owner, 2 Dec 2026):** *"by default: in the waterfall view there is only an auto-note enabled for the 1st episode
+  delivery. By default in the month view, notes for all eps are shown"*; picker *"Yes, stays on"* (as recommended): a
+  later unit turned on in the waterfall by hand stays on. Built: `pcFirstKind` (the first unit in shooting order, set by
+  `producerCutNotes()`) shows in the waterfall; later units only when in `pcSheetOn`, saved as `producerCut.sheet`
+  (unit ids, sorted, ABSENT while empty: a PERMANENT field). The month editor's automatic-note popover gets "Show in
+  waterfall" for Producer's Cut notes only (while the card's Waterfall box is ticked); the card's box still switches
+  every unit and, ticked, resets the waterfall to the first unit alone. Tried on localhost (4 episodes): waterfall 101
+  only, month 101-104, 103 turned on shows in the waterfall and saves `{sheet: ["ep3"]}`, the card box off/on goes back
+  to 101 alone. NOT checked: undo, the Blocks mode, a shooting order change, legs, the gate.
+- ⚠️ **Merging main in (2 Dec 2026):** main's `newCalendarAutoNotesOn()` (Final Delivery on for New) and this branch's
+  New tick met in two places; both now go through `newCalendarAutoNotesOn()`, which returns `{postEnd, producerCut1}`
+  (and `{}` under the harness's `sptcal.finalDeliveryTest = 'off'`, so fresh-app legs get neither).
 
 ### ✅ 19 Nov 2026: "FINAL DELIVERY" STARTS ON FOR NEW CALENDARS — committed `7b961fe` on `scenario-version-offer`, cherry-picked onto `origin/main` as `c90c43b` with the What's New line (`2026-11-19-4`), LIVE: pushed on the owner's picker ("Push it"; scope "New calendars only"), deploy green, the live file carries `finalDeliveryTest` and `2026-11-19-4`. ⚠️ `main`'s own copy of this entry still says "committed locally, NOT pushed". README "Unreleased". Tracker card `final-delivery-default-on`.
 - **Owner:** *"Final Delivery note should be enabled by default"*.

@@ -18549,6 +18549,8 @@ export function initLegacyApp() {
                  hiatuses: his, ownHi: null};
     const inHiatus = d=> his.some(h=> d >= h.start && d < h.end);
     const out = [];
+    const first = U.units.find(u=> u.days.size);
+    pcFirstKind = first ? pcUnitKind(first.id) : null;   // R9: the one the waterfall shows by default
     U.units.forEach(u=>{
       if(!u.days.size) return;
       const days = Array.from(u.days);   // added in shoot order, so the last is its last day
@@ -22435,6 +22437,19 @@ export function initLegacyApp() {
   function pcUnitKind(id){ return PC_KIND + '-' + id; }
   function pcIsUnitKind(kind){ return typeof kind === 'string' && kind.indexOf(PC_KIND + '-') === 0; }
   function pcCleanWeeks(v){ return (Number.isInteger(v) && v >= 1 && v <= PC_MAX_WEEKS) ? v : null; }
+  // ⭐ R9, THE WATERFALL SHOWS ONLY THE FIRST UNIT'S NOTE BY DEFAULT (owner, 2 Dec 2026: "by default: in the waterfall
+  // view there is only an auto-note enabled for the 1st episode delivery. By default in the month view, notes for all
+  // eps are shown"; picker "Yes, stays on": a later unit's note turned on in the waterfall by hand stays on).
+  //   - pcFirstKind is the unit word of the FIRST unit in shooting order with shoot days, set by producerCutNotes() on
+  //     every computeSchedule() run (null with none). It is the one unit the waterfall shows without being asked.
+  //   - pcSheetOn holds the ids of the LATER units shown in the waterfall by hand (the month editor's "Show in
+  //     waterfall"). Saved as captureSnapshot()'s `producerCut.sheet`, sorted, ABSENT while empty. ⛔ PERMANENT field.
+  //   - The card's Waterfall box still switches the whole kind there; ticking it clears these, as it clears every
+  //     unit's own hide. The month view is unchanged: every unit's note.
+  let pcFirstKind = null;
+  let pcSheetOn = new Set();
+  const PC_UNIT_ID = /^[A-Za-z0-9_-]{1,40}$/;
+  function pcUnitIdOf(kind){ return pcIsUnitKind(kind) ? kind.slice(PC_KIND.length + 1) : null; }
   const AUTO_NOTE_OPT_IN = new Set(AUTO_NOTE_PHASE_EDGES.map(e=> e.kind).concat([PC_KIND]));
     // ⭐ POST'S "FINAL DELIVERY" STARTS ON FOR NEW CALENDARS (owner, 19 Nov 2026: "Final Delivery note should be enabled
   // by default"). It stays an opt-in kind, so a calendar saved without it ticked (every file before today, and every one
@@ -22506,6 +22521,8 @@ export function initLegacyApp() {
   function autoNoteShownIn(kind, view){
     if(!autoNoteKindShown(kind)) return false;
     if(pcIsUnitKind(kind) && !autoNoteShownIn(PC_KIND, view)) return false;   // the switch's view first, then its own
+    // R9: a later unit is in the waterfall only when turned on there by hand.
+    if(pcIsUnitKind(kind) && view === 'sheet' && kind !== pcFirstKind && !pcSheetOn.has(pcUnitIdOf(kind))) return false;
     const v = Object.prototype.hasOwnProperty.call(autoNotesView, kind) ? autoNotesView[kind] : null;
     return !(v && v[view] === false);
   }
@@ -22513,11 +22530,13 @@ export function initLegacyApp() {
   // (hideAutoNoteIn) and New all go through here, so no caller can leave the stores disagreeing.
   function setAutoNoteViews(kind, sheet, month){
     const any = !!(sheet || month);
+    // R9: a later unit's waterfall half is its place in pcSheetOn (the first unit's is the usual split below).
+    if(pcIsUnitKind(kind) && kind !== pcFirstKind){ if(sheet) pcSheetOn.add(pcUnitIdOf(kind)); else pcSheetOn.delete(pcUnitIdOf(kind)); }
     if(autoNoteOptIn(kind)){ if(any) autoNotesOn[kind] = true; else delete autoNotesOn[kind]; }
     else if(any) delete autoNotesOff[kind]; else autoNotesOff[kind] = true;
     if(sheet && !month) autoNotesView[kind] = {month: false};
-    else if(month && !sheet) autoNotesView[kind] = {sheet: false};
-    else delete autoNotesView[kind];
+    else if(month && !sheet && !(pcIsUnitKind(kind) && kind !== pcFirstKind)) autoNotesView[kind] = {sheet: false};
+    else delete autoNotesView[kind];   // (a later unit out of the waterfall is its default: nothing stored, R9)
   }
   function autoNotesViewSnapshot(){
     const o = {};
@@ -32277,7 +32296,10 @@ export function initLegacyApp() {
     const view = t.getAttribute('data-view');
     if(view !== 'sheet' && view !== 'month') return;
     // Producer's Cut 1's boxes switch EVERY unit's note: a unit hidden or dragged away on its own comes back.
-    if(kind === PC_KIND) [autoNotesOff, autoNotesView].forEach(m=> Object.keys(m).forEach(k=>{ if(pcIsUnitKind(k)) delete m[k]; }));
+    if(kind === PC_KIND){
+      [autoNotesOff, autoNotesView].forEach(m=> Object.keys(m).forEach(k=>{ if(pcIsUnitKind(k)) delete m[k]; }));
+      pcSheetOn.clear();   // ...and the waterfall goes back to the first unit's note alone (R9)
+    }
     setAutoNoteViews(kind, view === 'sheet' ? t.checked : autoNoteShownIn(kind, 'sheet'),
                            view === 'month' ? t.checked : autoNoteShownIn(kind, 'month'));
     update();
@@ -33902,6 +33924,7 @@ export function initLegacyApp() {
     autoNotesOn = newCalendarAutoNotesOn();   // ...except the phase starts and ends, which start off (27 Oct 2026), all
                                               // but Post's Final Delivery (19 Nov 2026) and Producer's Cut 1 (R6)
     producerCutWeeks = PC_DEFAULT_WEEKS;   // ...6 weeks after each unit wraps
+    pcSheetOn = new Set();                 // ...and in the waterfall, the first unit's note alone (R9)
     autoNotesView = {};         // ...and every kind in both views or neither, none split (4 Nov 2026)
     document.querySelectorAll('.phase-snap-cb').forEach(cb=>{ cb.checked = true; });
     // ...and the built-ins' Length / End date (CUSTOM-PHASE-UNITS-PLAN §7a): back to Weeks, no end.
@@ -35904,7 +35927,10 @@ export function initLegacyApp() {
       ...(Object.keys(autoNotesView).length ? {autoNotesView: autoNotesViewSnapshot()} : {}),
       // 19 Nov 2026: Producer's Cut 1's weeks after each unit wraps (see PC_KIND). ⛔ PERMANENT key and field. The
       // default, 6, is an ABSENT key, so a calendar that never changes it saves byte for byte as before.
-      ...(producerCutWeeks !== PC_DEFAULT_WEEKS ? {producerCut: {weeks: producerCutWeeks}} : {}),
+      // 2 Dec 2026 (R9): `sheet`, the later units shown in the waterfall by hand, sorted, written only while any is.
+      ...(producerCutWeeks !== PC_DEFAULT_WEEKS || pcSheetOn.size
+          ? {producerCut: Object.assign({}, producerCutWeeks !== PC_DEFAULT_WEEKS ? {weeks: producerCutWeeks} : {},
+                                            pcSheetOn.size ? {sheet: Array.from(pcSheetOn).sort()} : {})} : {}),
       // 27 Oct 2026: every season ticked in Show info, ascending, when two or more are. ⛔ PERMANENT key. One season
       // lives in fields.byId['season-num'] alone, as it always did, so such a calendar saves byte for byte as before.
       ...(seasonsShown().length >= 2 ? {seasons: seasonsShown()} : {}),
@@ -45964,6 +45990,12 @@ export function initLegacyApp() {
       // schedule.notesByIdx, so the commit recomputes (activeMvNote.renamed), as a holiday's rename does.
       const n = activeMvNote.auto;
       if(activeMvNote.deleteAuto || !text){ deleteAutoNote(n); activeMvNote.renamed = true; return true; }
+      // R9: a Producer's Cut note's "Show in waterfall" (the only automatic note with the switch).
+      const vcb = activeMvNote.viewCb;
+      if(vcb && pcIsUnitKind(n.kind) && vcb.checked !== autoNoteShownIn(n.kind, 'sheet')){
+        setAutoNoteViews(n.kind, vcb.checked, autoNoteShownIn(n.kind, 'month'));
+        activeMvNote.renamed = true;
+      }
       // Nothing left once its own date is taken out (only the date was typed): back to its standard name.
       const typed = stripHolidayDate(text.replace(/\s*\n\s*/g, ' '), n.date) || n.origLabel;
       if(typed !== n.label){ setAutoNoteName(n, typed); activeMvNote.renamed = true; }
@@ -46446,7 +46478,13 @@ export function initLegacyApp() {
     // (the owner: "hide by default for notes entered into the month view"); a waterfall note's line is ON, and switching
     // it off moves the line out of the waterfall into a note of this day's own (writeActiveMvNote). The switch says
     // where the note shows, so the hint's old "Month view only" / "Also updates the Waterfall + Excel" is gone.
-    const viewRow = (isHol || isAuto) ? '' : noteViewSwitchHtml('Show in waterfall',
+    // R9 (2 Dec 2026): a Producer's Cut note is the one automatic note with the switch, since the waterfall shows only
+    // the first unit's by default and this is where another is turned on. Only while the card's Waterfall box is ticked,
+    // or the switch could not act.
+    const pcAuto = isAuto && pcIsUnitKind(autoNote.kind) && autoNoteShownIn(PC_KIND, 'sheet');
+    const viewRow = pcAuto ? noteViewSwitchHtml('Show in waterfall', autoNoteShownIn(autoNote.kind, 'sheet'),
+        'On: this note is also a line in its week\u2019s Notes cell in the waterfall, Excel and the waterfall PDF.')
+      : (isHol || isAuto) ? '' : noteViewSwitchHtml('Show in waterfall',
       isLinked ? linkedNote.sheetHidden !== true : (isWf || !!(dayEntry && dayEntry.waterfall === true)),
       isWf ? 'Off: this line leaves the waterfall (and Excel and the waterfall PDF) and stays here as a note of this day.'
            : isLinked ? 'Off: this note is drawn in the month view only. It still moves with its phase.'
@@ -46508,7 +46546,7 @@ export function initLegacyApp() {
       ? `${headHtml}
       <textarea rows="2" placeholder="Clear to hide this auto note">${curText.replace(/</g,'&lt;')}</textarea>
       <div class="mv-note-pop-hint">Renames it wherever it shows. Its date follows the schedule. Color is for the month view.${autoStd}</div>
-      <div class="note-list">${colourRow}</div>
+      <div class="note-list">${colourRow}${viewRow}</div>
       ${footHtml}`
       : isHol
       ? `${headHtml}
@@ -48123,11 +48161,20 @@ export function initLegacyApp() {
     // anything else is dropped (the note then shows in both views, D1). Unknown kind words kept; a key that names an
     // object's own machinery (__proto__) is dropped, since this map's values are objects.
     setMap('autoNotesView', v => cleanAutoNoteView(v) || undefined, AUTO_NOTE_VIEW_KIND);
-    // Producer's Cut 1's weeks (19 Nov 2026): {weeks: a whole number 1-52} and nothing else, or the key is dropped and
-    // the calendar reads the default.
+    // Producer's Cut 1 (19 Nov 2026): {weeks: a whole number 1-52, sheet: unit ids (R9, 2 Dec 2026)}, each optional and
+    // nothing else; what is not that is dropped and counted, and an empty object is dropped (the defaults).
     if('producerCut' in s){
-      const v = isPlainObj(s.producerCut) ? pcCleanWeeks(s.producerCut.weeks) : null;
-      if(v === null || Object.keys(s.producerCut).length !== 1){ bad.n++; if(v === null) delete s.producerCut; else s.producerCut = {weeks: v}; }
+      const pc = isPlainObj(s.producerCut) ? s.producerCut : {}, out = {};
+      let off = !isPlainObj(s.producerCut);
+      Object.keys(pc).forEach(k=>{ if(k !== 'weeks' && k !== 'sheet') off = true; });
+      if('weeks' in pc){ const v = pcCleanWeeks(pc.weeks); if(v === null) off = true; else out.weeks = v; }
+      if('sheet' in pc){
+        const ids = Array.isArray(pc.sheet) ? pc.sheet.filter(x=> typeof x === 'string' && PC_UNIT_ID.test(x)) : [];
+        if(!Array.isArray(pc.sheet) || ids.length !== pc.sheet.length) off = true;
+        const uniq = Array.from(new Set(ids)).sort();
+        if(uniq.length) out.sheet = uniq;
+      }
+      if(off){ bad.n++; if(Object.keys(out).length) s.producerCut = out; else delete s.producerCut; }
     }
     // The seasons ticked in Show info (27 Oct 2026): whole numbers 1-10, once each, ascending, at least two. The app
     // never writes anything else, so anything else is dropped and counted, and a list left with one is dropped
@@ -48778,6 +48825,9 @@ export function initLegacyApp() {
     // the previous file's choices.
     // ⛔ UNCONDITIONAL: a file with no `producerCut` key reads 6 weeks -- never the previous file's number.
     producerCutWeeks = (isPlainObj(snap.producerCut) && pcCleanWeeks(snap.producerCut.weeks)) || PC_DEFAULT_WEEKS;
+    // ...and R9's later units shown in the waterfall: none when the file names none -- never the previous file's.
+    pcSheetOn = new Set(isPlainObj(snap.producerCut) && Array.isArray(snap.producerCut.sheet)
+                        ? snap.producerCut.sheet.filter(x=> typeof x === 'string' && PC_UNIT_ID.test(x)) : []);
     autoNotesView = {};
     if(isPlainObj(snap.autoNotesView))
       Object.keys(snap.autoNotesView).forEach(k=>{
