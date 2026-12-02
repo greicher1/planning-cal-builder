@@ -1,14 +1,15 @@
 {
   "name": "spt-planning-calendar-builder",
   "private": true,
-  "version": "1.22.1",
+  "version": "1.23.0",
   "type": "module",
   "description": "SPT Calendar Builder \u2014 builds to a single self-contained dist/index.html.",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "check": "node tools/check-build.mjs"
+    "check": "node tools/check-build.mjs",
+    "governance": "node tools/check-governance.mjs"
   },
   "devDependencies": {
     "@vitejs/plugin-react": "^6.1.1",

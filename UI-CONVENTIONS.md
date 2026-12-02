@@ -12,9 +12,9 @@ This is **Mantine Stage 2** — the design pass that `MANTINE-MIGRATION.md` §6 
 chrome is built, and that `HANDOFF.md` §5c asks for as *"explain to me exactly how X will work
 before you build it."* **No code was written into `index.html` for this document.**
 
-Reading order is unchanged: [`CLAUDE.md`](CLAUDE.md) → [`HANDOFF.md`](HANDOFF.md) →
-[`PROJECT-CONTEXT.md`](PROJECT-CONTEXT.md). Read [`MANTINE-SEAM.md`](MANTINE-SEAM.md) before acting
-on anything here.
+Reading order (WORK-8, 23 Nov 2026): the rules (GOVERNANCE.md, loaded by [`CLAUDE.md`](CLAUDE.md), and
+GOVERNANCE-UI.md for UI work), then [`HANDOFF.md`](HANDOFF.md)'s current part, then only what the task touches. Read
+[`MANTINE-SEAM.md`](MANTINE-SEAM.md) before acting on anything here.
 
 ---
 
@@ -465,7 +465,8 @@ asked in order:
 
 1. Must the user answer before anything happens? → **Destructive confirmation**
 2. Did the thing they tried fail, or is a value unusable? One named control → **Inline field error**;
-   otherwise → **Blocking error**
+   otherwise → **Blocking error**. (⚠️ *Corrected 23 Nov 2026 (governance Phase 4):* a refused edit on the calendar is a short note by the spot, never
+   a dialog; only a whole job that fails, an export or a load, keeps its dialog. UX-1, owner's picker 21 Nov 2026.)
 3. Does the text change as they work? No → **Explanatory copy**
 4. What does it name? One control → **Inline hint/readout**. The calendar → **Advisory warning**.
    The app or the file → **Persistent strip**. An empty region → **Empty state**. Something that
@@ -547,7 +548,9 @@ explained after it. `firstDayOfWeek={1}` makes Monday column one so the band rea
 **Union holidays and hiatus weeks get marked in the calendar** — `getDayProps` emits `data-holiday`
 / `data-hiatus`, and `renderDay` adds a 3 px dot rather than recolouring the number. **Mark, never
 exclude:** a scheduler must be able to *choose* a date that lands on a holiday and see the
-consequence, which is the whole point of the day-level Production simulation.
+consequence, which is the whole point of the day-level Production simulation. (⚠️ *Corrected 23 Nov 2026 (governance Phase 4):* this covers
+holidays and hiatus weeks; a field still leaves out days it cannot take: snapped Mondays or Fridays, a phase's own
+hiatus outside its phase, non-shoot days for the wrap. UX-23.)
 
 Absence of the week band is what will distinguish the single-day custom-holiday field from the six
 week-snapped fields — a distinction that is currently invisible.
@@ -616,8 +619,10 @@ over a modal.
 |---:|---|
 | **50** | The month view's edge handles (`.phase-edge-handle`): Production's (15 Oct 2026) and, since 16 Oct 2026, every other phase's start and end (`installPhaseEdgeHandles`, a second pool with the same class). Body-level, over the month grid, below every popover so one opened over a pill covers them |
 | **100** | app header, sidebar tab strip, help FAB, and the calendar zoom pill beside it (`.cal-zoom`, 20 Oct 2026; both are `z-index:60` in practice) |
-| **200** | help modal **and its backdrop** |
+| **200** | the app's Mantine modals and their backdrops (Settings, Export PDF, Compare, the app dialogs). *(Help was here until 23 Nov 2026; see 500.)* |
 | **300** | every popover and menu, and the shift readout. Also `.phase-edge-shield`, for the length of one edge drag only: it is appended last, so DOM order puts it on top |
+| **400** | the ⓘ hint cards (`InfoHint`'s `zIndex`), the body-level dialogs `.hde-overlay` and `.paste-notes-overlay`, `.du-toast`, `.du-rename-pop` |
+| **500** | ⛔ **Help (`.help-dlg`) and its backdrop, above everything** (owner, 23 Nov 2026: *"any menu should never appear on top of the help menu"*; at 200 the Shift and Build Around boxes painted over it). Only `.chrome-failed` and `#app-gate` are higher. A new menu or dialog stays BELOW 500: the `help` leg's H12 fails on any app stylesheet rule at 500 or more |
 
 ⚠️ **Mantine's `overlay: 400` tier is dead in 9.5.2** — `Overlay`'s default zIndex is
 `getDefaultZIndex('modal')` = 200, and `getDefaultZIndex("overlay")` is read by no component in the
@@ -950,12 +955,24 @@ Measured on `sideboxes.sptcal` (the narrowest preview), both views:
 
 | Level | What gives up room | First at (window) |
 |---|---|---|
-| 0 | nothing: every label | 1728 px and wider |
-| 1 | Fill Gaps its switch alone, Header its icon (`IconHeading`); Side Boxes keeps its label, since the month stepper shares their slot and needs about that width | ~1600 |
-| 2 | Fill Gaps, Side Boxes and Header (in the month view the stepper and Header) into the **More menu** (`.tb-more`, a ⋯ button) | ~1470 |
-| 3 | Build Around its **hammer** (`IconHammer`; a pin first, the owner: it read as a location) | ~1280 |
-| 4 | the text style buttons behind an **Aa** button (`.tb-text-btn`) | ~1100 |
-| 5 | Waterfall and Month their icons alone, named by hover hints the hook writes | 960 |
+| 0 | nothing: every label | 1440 px and wider (a 13" MacBook Air) |
+| 1 | Fill Gaps its switch alone, Header its icon (`IconHeading`); Side Boxes keeps its label, since the month stepper shares their slot and needs about that width | ~1430 |
+| 2 | Fill Gaps, Side Boxes and Header (in the month view the stepper and Header) into the **More menu** (`.tb-more`, a ⋯ button) | ~1270 |
+| 3 | Build Around its **hammer** (`IconHammer`; a pin first, the owner: it read as a location) | ~1130 |
+| 4 | the text style buttons behind an **Aa** button (`.tb-text-btn`) | ~1090, and 960 |
+| 5 | Waterfall and Month their icons alone, named by hover hints the hook writes | only a narrower row than any window gives (larger text, a wider scroll bar) |
+
+⭐ **The laptop toolbar (owner, 19 Nov 2026: "Make it fit" on a 13" MacBook Air, then "Build Option B" of
+`mockups/toolbar-13in-options.html`).** At 1,700 px and narrower one `@media (max-width:1700px)` block in `legacy.css`
+draws the line tighter: `--tb-gap-min` 8 px, the view toggle, Shift, Build Around and the page tools 8 px side padding,
+the text style buttons 26 px (the size box 58), `.preview-panel` 12 px side padding. ⭐ The sidebar gives up ONLY what
+the toolbar needs (owner, 20 Nov 2026, after a first build narrowed it to 20.5vw everywhere up to 1,700 px):
+`clamp(280px, min(24vw, 100vw - 1150px), 440px)`, so it is 24vw as always from 1,513 px up, 320 px at 1,470 (a 13" Air,
+was 353), 290 at 1,440 (an M1 Air), 280 from 1,430 down (was 320). The 1,150 is measured: the unfolded line fits at the
+8 px minimum gap while the sidebar is at most the window less 1,130 px, plus 20 px for a classic scroll bar and rounding,
+held in the gaps (10.5 px from 1,430 to 1,513). ⛔ Re-measure it if the first line gets wider (`toolbarfit` F0). Before, level 0 ended at ~1,700, 1 at ~1,560, 2 at ~1,290,
+3 at ~1,100, and 960 was level 5. Above 1,700 px nothing changed. ⛔ The block's query and `useFixedHeaderWidth`'s
+`matchMedia('(max-width:1700px)')` must stay the same: the Header button re-measures its fixed width when it flips.
 
 Every folded control keeps a hover hint (`title=`). The view toggle and Shift go last; Shift never folds.
 

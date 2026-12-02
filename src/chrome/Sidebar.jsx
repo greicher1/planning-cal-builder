@@ -81,7 +81,7 @@ export function ShowInfoCard() {
           cramped. 16px of air between fields; the Phases-tab overflow argument in theme.js is
           about input HEIGHT, which this does not touch. */}
       <Stack gap="xl">
-        <TextInput id="show-title" label="Title" placeholder="e.g. Show Title" />
+        <TextInput id="show-title" label="Title" />
         {/* ⛔ The Season select, never Mantine's Select: Select puts the option LABEL in the id-bearing
             input, so this would save "Season 2" where the format expects "2". Since 27 Oct 2026 its list is a
             checkbox dropdown (SeasonPop.jsx), so two or more seasons can share one calendar. */}
@@ -119,11 +119,11 @@ export function ShowInfoCard() {
             .si-days-tandem: the days box, a plus and Tandem Days on one line (legacy.css), the label running over the
             plus so it never wraps in the narrowest sidebar. */}
         <Box className="show-mode-blocks">
-          <NumberInput id="num-blocks" label="Number of Blocks" placeholder="e.g. 5"
+          <NumberInput id="num-blocks" label="Number of Blocks"
                        min={1} max={200} step={1} allowDecimal={false} allowNegative={false} hideControls />
         </Box>
         <Box className="show-mode-blocks si-days-tandem">
-          <NumberInput id="days-per-block" label="Shooting Days per Block" placeholder="e.g. 20"
+          <NumberInput id="days-per-block" label="Shooting Days per Block"
                        min={1} step={0.5} decimalScale={1} allowNegative={false} hideControls />
           <TandemDaysBox />
         </Box>
@@ -132,16 +132,17 @@ export function ShowInfoCard() {
             clamps on blur too.
             In Blocks mode the count is still optional (blocks schedule without it, LABELS-SETUP-PLAN.md item 4), but
             the label no longer says so (owner, 19 Nov 2026: "it can still be optional but remove that it says so"). */}
-        <NumberInput id="num-episodes" label="Number of Episodes" placeholder="e.g. 10"
+        <NumberInput id="num-episodes" label="Number of Episodes"
                      min={1} max={200} step={1} allowDecimal={false} allowNegative={false} hideControls />
         <Box className="show-mode-episodes si-days-tandem">
-          <NumberInput id="shoot-days-per-ep" label="Shooting Days per Episode" placeholder="e.g. 8"
+          <NumberInput id="shoot-days-per-ep" label="Shooting Days per Episode"
                        min={1} step={0.5} decimalScale={1} allowNegative={false} hideControls />
           <TandemDaysBox />
         </Box>
         {/* ⛔ TextInput, never NumberInput (owner decision H1, 1 Sep 2026): owners write 3, 3.1
             and 3a, so the field is a LABEL and not arithmetic. Since 3 Nov 2026 it prints EXACTLY as
-            typed (owner: "no longer with a v prefix"), so the placeholder shows the v being typed.
+            typed (owner: "no longer with a v prefix"). No placeholder in any Show info box (owner, 19 Nov
+            2026: "remove all these e.g. labels").
             ⛔ It is NOT part of showInfoStatus()'s completeness test and must never gate
             Production -- a calendar with no version number is a complete calendar.
             The description answers the one question this field raises that the others do not: where
@@ -155,7 +156,7 @@ export function ShowInfoCard() {
             Auto/Template/Manual gets explained; do not try to fix it with 9px of copy here. */}
         {/* A NUMBER (owner, 18 Nov 2026): the header adds the "v", so 3 shows as v3. The engine drops anything but
             digits and dots as it is typed (app.js, the show-version input listener). */}
-        <TextInput id="show-version" label="Version" placeholder="e.g. 3" inputMode="decimal"
+        <TextInput id="show-version" label="Version" inputMode="decimal"
                    description={'A number. The header adds the v: 3 shows as v3.'} />
         {/* The Production Region, a SECOND time (owner, 21 Oct 2026: "below the version number box
             in the Show Info tab ... now it appears in both places"). The Settings window's Region
@@ -179,7 +180,7 @@ export function ShowInfoCard() {
             ⛔ `show-location` IS CALENDAR DATA, so it carries an id and collectFieldValues() sweeps it into
             fields.byId -- a PERMANENT id from the first file saved with it. Never rename it. An absent key means
             blank (applyStateSnapshot's absent-field defaults), so an older file never shows another show's town. */}
-        <TextInput id="show-location" label="Location" placeholder="e.g. Winnipeg" maxLength={40}
+        <TextInput id="show-location" label="Location" maxLength={40}
                    description="Optional. Shown instead of the region when you compare scenarios." />
       </Stack>
       {/* The blue "Production's Total Shooting Days: N" note (#show-info-note) and its "Manually changed" list sat
@@ -207,7 +208,7 @@ export function CalendarRangeCard() {
     <section className="card pref-view-sheet" data-tab="show">
       <h2>
         <IconCalendarRange className="card-ic" /><span>Calendar range</span>
-        <InfoHint label="Calendar range" width={280}>
+        <InfoHint label="Calendar range" help="range" width={280}>
           The first and last week of the waterfall, in Excel and the PDF too. Leave a date blank to keep the
           usual start or end. The month view always shows everything.
         </InfoHint>
@@ -305,7 +306,7 @@ export function RegionCard() {
             only when you see it is. UI-CONVENTIONS.md §4 separated explanation from warning, and
             this takes only the explanation. (The lock hint that stayed visible below is gone with
             the lock itself, owner ruling 6.) */}
-        <InfoHint label="Production Region">
+        <InfoHint label="Production Region" help="region">
           Sets the union-holiday calendar. Holidays that fall on a Production shoot day are skipped,
           pushing the schedule out. Canada is picked by province and the UK by nation — the statutory lists genuinely differ.
         </InfoHint>
@@ -366,7 +367,7 @@ export function AutoNotesCard() {
     <section className="card">
       <h2>
         <IconNote className="card-ic" /><span>Automatic notes</span>
-        <InfoHint label="Automatic notes" width={300}>
+        <InfoHint label="Automatic notes" help="auto" width={300}>
           Notes the calendar writes for you on the day a phase starts or ends, such as “Post Begins 7/5/27”. Tick
           a note under Waterfall to add it to the Notes column, Excel and the waterfall PDF, and under Month to add it
           to the month view and its PDF. Tick both for both. Phases you add yourself are listed too. Notes you typed
@@ -473,7 +474,7 @@ export function WaterfallCard() {
         {/* The Grid Lines sentence is the old Preferences card's own ⓘ, folded in when the tabs merged:
             the owner removed its visible description on 9 Sep 2026 ("remove the descriptions, theyre not
             necessary"), and it is the answer to "why did nothing change on screen?". */}
-        <InfoHint label="Waterfall" width={320}>
+        <InfoHint label="Waterfall" help="prefs" width={320}>
           How the waterfall reads, on screen and in Excel and the PDF. Double-click any column heading
           to type your own, or to split or merge headings; Reset puts a heading back. A Notes heading
           can also hide its column on screen and in Excel and the PDF; click its thin strip, or its
@@ -670,7 +671,7 @@ export function MonthViewCard() {
         <Divider my="sm" />
         <SettingRow htmlFor="paste-notes-btn" label="Paste notes">
           <Button id="paste-notes-btn" type="button" size="xs" variant="default"
-                  title="Add many month-view notes at once: one per line, as date, text, colour">
+                  title="Add many month-view notes at once: one per line, as date, text, color">
             Paste notes…
           </Button>
         </SettingRow>
@@ -746,7 +747,7 @@ export function HeadersCard() {
     <section className="card prefs-card">
       <h2>
         <IconHeading className="card-ic" /><span>Headers</span>
-        <InfoHint label="Headers" width={320}>
+        <InfoHint label="Headers" help="presets" width={320}>
           The header is the block of text printed above the calendar in the PDF and the workbook.
           Templates and presets stay on this computer; the header you apply travels inside the
           calendar you save.
@@ -917,7 +918,7 @@ export function HiatusPrefsCard() {
     <section className="card prefs-card">
       <h2>
         <IconPause className="card-ic" /><span>Hiatus</span>
-        <InfoHint label="Ripple Hiatus Periods" width={300}>
+        <InfoHint label="Ripple Hiatus Periods" help="ripple" width={300}>
           On: when a hiatus is added, removed, lengthened, shortened or moved, every phase that starts on or
           after it moves by the same number of weeks, so the gaps between phases stay as they were. Locked
           hiatuses, holidays and notes with a date stay put. {keyLabel('Mod+Z')} takes back your hiatus change and its push
@@ -955,12 +956,13 @@ export function HolidaysCard() {
     <section className="card">
       <h2>
         <IconCalendarDot className="card-ic" /><span>Holidays</span>
-        <InfoHint label="Holidays" width={280}>
+        <InfoHint label="Holidays" help="region" width={280}>
           Un-tick <strong>Enable</strong> to work a holiday: it stops costing a day and stops appearing
-          as a note. It only shows where that moves a date. A coloured strip marks the holidays inside a
+          as a note. It only shows where that moves a date. A colored strip marks the holidays inside a
           phase that counts days (Production, a phase counted in Days, episode prep). The two note columns control where an
           enabled holiday shows up. <strong>Costs a shoot day</strong> marks a weekday holiday that falls
-          during Production, on a day the shoot would otherwise have worked.
+          during Production, on a day the shoot would otherwise have worked. Click a holiday’s name to rename
+          it everywhere it shows; clear it to go back to its own name.
         </InfoHint>
       </h2>
       <div className="side-block">

@@ -1,5 +1,7 @@
 # FIX-PLAN.md: fixing every finding in AUDIT-REPORT.md
 
+**Status:** live in v1.4.1 (its batches shipped in v1.3.0 to v1.4.1) · 30 Sep 2026 · no card
+
 Written 25 Sep 2026. Covers **every** entry in [`AUDIT-REPORT.md`](AUDIT-REPORT.md): 4 high, 15 medium, 26 low, 10 notes, and the 13 suspected items. It follows CLAUDE.md throughout: symbols, never line numbers; every saved calendar keeps opening; no captureSnapshot key and no `fields.byId` id is renamed or removed; frozen edits only where the owner approved them below.
 
 ## 0. Owner rulings this plan rests on (25 Sep 2026)
@@ -11,7 +13,7 @@ Written 25 Sep 2026. Covers **every** entry in [`AUDIT-REPORT.md`](AUDIT-REPORT.
 | R3 | Frozen edits | **All four groups approved:** waterfall-PDF note wrap; the Excel writer fixes (header trimmer, width/height clamps, cached dates); the month-print Letter pin; the month-view renderer fixes (holidays under edited notes, lane cap, nav clamp, blank hiatus label) |
 | R4 | File changed on disk since it was loaded | **Pause and ask:** autosave stops; Save offers overwrite, load the newer version, or save a copy |
 | R5 | Edited auto-notes after a shift | **Rewrite on shift**, with no save-format change |
-| R6 | Safari/Firefox | **Chrome/Edge only:** a notice on other browsers, plus correcting HANDOFF §3 B |
+| R6 | Safari/Firefox | **Chrome/Edge only:** a notice on other browsers, plus correcting HANDOFF §3 B. (⚠️ *Corrected 23 Nov 2026 (governance Phase 4):* supported: Chrome and Edge; tested: Chrome only, on macOS and Windows, owner 13 Nov 2026, PRD-9 / TEST-1.) |
 | R7 | Shared github.io origin | **Scope the service-worker cleanup now; plan a custom domain as a later, separate step** |
 | R8 | Shipping | **Batches, each a release; batch 1 is v1.3.0.** Every push needs its own explicit OK |
 | R9 | Shareable copy | **Keep it and fix it** |

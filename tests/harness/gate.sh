@@ -83,6 +83,40 @@ bad() { say "  FAIL  $1"; FAIL=1 }
 
 say "=== gate: $PAGE ==="
 
+# ---- what this run tests (OUT-29, governance Phase 5, 24 Nov 2026) ----------------------------------------------------
+# A gate result belongs to ONE commit and ONE build. The main checkout often holds other sessions' uncommitted edits,
+# and "the gate passed" has been read as covering a commit it never ran on. So the gate says, first and last, and writes
+# to gate-record.txt beside its results (ignored by git, like every *.txt here):
+#   - the commit it ran on (HEAD of this checkout) and its branch;
+#   - whether src/, tools/ or tests/ held uncommitted changes. If they did, it is a WORKING-TREE run: it tested code no
+#     commit holds, so it backs no push (a re-gate on the commit, or the owner's waiver);
+#   - the sha256 of the page it served (dist/index.html for the build): the build fingerprint that REL-3's check of the
+#     live file compares, and that the push picker quotes beside the gated commit.
+# At the end it hashes the page again: a build that changed under a live run (TEST-6) is a FAIL, not a footnote.
+# Since decision 3 (TEST-6, 23 Nov 2026) the gate runs in its own throwaway worktree at the commit being tested, where
+# all three should come out clean.
+GREPO="$(cd "$HERE/../.." && pwd)"
+GATE_COMMIT="$(git -C "$GREPO" rev-parse HEAD 2>/dev/null || print unknown)"
+GATE_BRANCH="$(git -C "$GREPO" rev-parse --abbrev-ref HEAD 2>/dev/null || print unknown)"
+GATE_DIRTY="$(git -C "$GREPO" status --porcelain --untracked-files=all -- src tools tests 2>/dev/null)"
+GATE_PAGEFILE="$GREPO${PAGE}"
+GATE_BUILD="$( [[ -f "$GATE_PAGEFILE" ]] && shasum -a 256 "$GATE_PAGEFILE" | cut -d' ' -f1 || print "missing: $GATE_PAGEFILE")"
+GATE_START="$(date '+%Y-%m-%d %H:%M:%S %Z')"
+gate_record() {   # $1 = the result so far
+  {
+    print -r -- "commit:  $GATE_COMMIT ($GATE_BRANCH)"
+    if [[ -z "$GATE_DIRTY" ]]; then print -r -- "tree:    clean (src/, tools/, tests/ match the commit)"
+    else print -r -- "tree:    WORKING-TREE RUN: src/, tools/ or tests/ held uncommitted changes, so this result backs no push (OUT-29):"
+         print -r -- "$GATE_DIRTY" | sed 's/^/           /'; fi
+    print -r -- "build:   sha256 $GATE_BUILD ($PAGE)"
+    print -r -- "started: $GATE_START"
+    print -r -- "result:  $1"
+  } > "$HERE/gate-record.txt"
+}
+gate_record "running"
+sed 's/^/  /' "$HERE/gate-record.txt"
+say ""
+
 # ---- base: grid geometry, clipping, both exports ---------------------------------------------
 # ⛔ ON THE LEGACY LAYOUT PATH (LAYOUT-BUILD-PLAN.md §3.2, owner sign-off 5 Nov 2026). The reference calendar is a
 # NEW calendar, and a new calendar carries the layout stamp (`colReuse`) since 2 Nov 2026; under the layout rules
@@ -1011,6 +1045,8 @@ chk(a.get('bakeFroze') and a.get('noSwapInManual'),
 chk(a.get('manualPrintsBraces'), f"hdrtemplate: ⭐ MANUAL NEVER RESOLVES -- decision H4 ({a.get('manualBraces')!r})")
 chk(a.get('autoEmptiedStore'), "hdrtemplate: -> Auto discards headerManual, as 'Header: Auto' always has")
 chk(a.get('oneUndoStep'), f"hdrtemplate: each transition is ONE undo step ({a.get('afterAuto')!r} -> undo -> {a.get('afterUndo')!r})")
+chk(a.get('autoLinesBackAsTokens'), f"hdrtemplate: Manual -> Template puts auto lines back as variables, in any slot ({a.get('reTokenRaw')!r})")
+chk(a.get('typedLinesKept'), "hdrtemplate: Manual -> Template keeps typed lines as typed and emptied lines empty")
 chk(not a.get('errors'), f"hdrtemplate: 0 console errors {a.get('errors')}")
 hv=a.get('clipped') or {}
 chk(not hv.get('h'), f"hdrtemplate: 0 horizontally clipped cells {hv.get('h')}")
@@ -1879,6 +1915,13 @@ done
 # the waterfall does not move; one undo step either way (paused or not), none for a Wednesday over its own Monday;
 # tabbing through, Snap off and a Dates phase leave the typed day. Red on two mutants (no rewrite: T2/U1-U3/K1/P1/H1;
 # no undo fold: U1/U3). Own line.
+# twodigityear (owner, 4 Nov 2026: "you can type 26 instead of 2026", and the box "should read 01/04/26") holds the
+# sidebar's and the tool popovers' date boxes: a year under 1000 typed in the box is held back from the engine until it
+# is finished (no "Check that year" refusal mid-typing, so 0002 / 0020 / 0202 on the way to 2026 never show it), then
+# leaving the box, Enter, Tab make a year under 100 into 20xx through real events (a snapped start then shows its
+# Monday; one undo step); a digit keeps typing; a 0026 nobody typed, 0202 and 20266 are left as typed; the hiatus, own
+# hiatus, Ends, calendar range, custom holiday and Rebuild From boxes; a box elsewhere is never touched; the stylesheet
+# clips the year to two digits with tabular figures. Red on a no-expansion mutant (Y2, K1, K2, B1, B2). Own line.
 # endsdate (owner, 30 Oct 2026: "what if for phases you could select EITHER starting date OR ending date", "Yes, no
 # switch", "build it") holds a Weeks phase held by its END (phaseEnds): the Starts / Ends select on every Weeks card
 # but Production's (no id), to Ends moving nothing, the end holding while the week count and the phase's own hiatus
@@ -1901,6 +1944,12 @@ done
 # next phase (Production: its last shoot day), one undo step, the end holding while Production grows (no automatic
 # pull, R3), a Dates built-in moving whole, and both kinds stepping back over the 12/21/26 hiatus; R5 (19 Nov 2026):
 # an EMPTY card before a dated phase offers it with nothing on Ends, beside Start after between two dated phases. Own line.
+# noteplushover (owner, 19 Nov 2026: the waterfall's Notes "+" shows only while you point at its cell, as the
+# month view's does) holds the two added .note-add-hint rules: hidden at rest, the hover rule reaching every hint, the
+# frozen colour and size kept, every Notes cell's and hint's box unchanged without the rules (paint only), and print
+# still hiding it. Own line.
+# weekprompt (owner, 19 Nov 2026) holds "Enter a week count to include this phase" hidden until Enter in the card or a
+# click on its Start after / Finish before, lapsing when a length is typed, and written by an armed empty Ends card. Own line.
 # spancounts (owner, 2 Nov 2026: "three icons: one that says the number of production weeks, one that says the number
 # of holidays costing a shoot day, and something that says the number of Off Days"; version D, then "D replaces the
 # whole line") holds the counts under Production's span: weeks = the meta line's, the holidays and Off days that cost
@@ -2068,11 +2117,18 @@ done
 # the arrows (Production 3 wks over the break), a date inside the break (the week after), an Ends phase (its END is
 # mapped), All phases by weeks. Red on the old engine at L1 S1-S4 A1 H1 E1 W1 (the 2-week gap and the overlap).
 # On shiftheld.sptcal (synthetic, from anchorside.sptcal).
+# shiftwrapfollow (owner, 20 Nov 2026; SHIFT-WRAP-FOLLOW-PLAN.md, rulings R1-R7) is the phases tied to Production's
+# wrap keeping their distance from it when a move changes the shoot's length (Labor Day / July 3 on a 40-day shoot):
+# the arrows, the Shift form (Post or Production unticked), Production's own down arrow (no follow), a shoot that loses
+# a week (pulled), To a date "ends by" landing on or before the date, the hiatus ripple, one Undo each; the reference
+# calendar's own shift changes nothing. On T.buildFixture().
 # holidayrename (owner, 30 Oct 2026) is a holiday renamed rather than turned into a note: the month view's holiday
 # editor (its name alone, Enter saves, clear restores), one date only, its own month colour (frozen edit H1), no
 # waterfall note written, undo, the file's two new keys (holidayNames, holidayColors) and their repair, the written
 # month PDF, a waterfall line opening alone in the month editor, and a rename from the waterfall's own editor reaching
 # the month view, the Holidays list and the workbook.
+# Since 21 Nov 2026 (owner) it also renames from the Holidays list in Settings (S1-S5): the name edits in place, no
+# row moves, Enter / Esc / clear, undo, and a redraw mid-typing.
 # autonoterename (owner, 30 Oct - 2 Nov 2026; AUTO-NOTE-RENAME-PLAN.md) is an automatic note renamed and kept automatic:
 # the month view's Auto Note editor, the rename reaching the waterfall, the workbook and the month PDF and following a
 # moved Production, its own month colour, a typed note carrying the line, the waterfall editor's rename and removal,
@@ -2298,12 +2354,27 @@ done
 #   ⭐ X9 / X10 ADDED 16 Nov 2026 (WIN-5, owner's picker "Cut long titles"): a 200-character title is cut to 150 at a
 #   word in the workbook's and the waterfall PDF's names (exportFileName cuts what frozen S1b / S2b hand it; X9 red
 #   without), and a 150-character title is kept whole.
+# whatsnew (owner, 19 Nov 2026): the update bar on a new build stamp (not only a new version; never on a rollback), and
+#   the What's New window: once per entry, quiet on a first-ever launch, the newest entry after the bar's Reload, BEFORE
+#   the "Recover unsaved work" question; the version label reopens it. 9 of 12 red on releases/v1.22.1.html.
 # firstrun (2.13, AUD2-030 to -033, WIN-2): recents on an empty start, Production's Season message, the File menu's
 #   keys and New, Help with nothing stale; 21 of 22 red before (H1 also caught a lost Help correction at the merge).
 # startrecents (owner, 16 Nov 2026, version 7 of mockups/start-recents.html): the recents on an empty start as two cards,
 #   the last calendar's own card and "Other recent calendars" with Load…, one file and none, names without .sptcal, the
 #   when-lines, a row's click loading it; 7 of 10 red on releases/v1.15.0.html (C1-C4, L2, O1, O0).
-for AFSPEC in pwagate:-:120 pwagatelogic:-:120 cfmove:-:180 settingswin:-:240 newtab:-:120 \
+# fileanswer (owner, 2 Dec 2026: "add the dialogue when chrome doesnt respond", "do it in 5 seconds"): a recent calendar
+#   whose file Chrome never answers for (permission or read) says "Chrome didn't respond" after 5 s instead of waiting
+#   silently for ever; a late answer is ignored, the files stay in the list, a good file still loads, the File menu's
+#   list too. 6 of 7 red on origin/main 50726e3 (all but E0).
+# help (23 Nov 2026; the new Help window, src/help/): the ONE leg for all of Help, on help-demo. It opens, every article
+#   opens under its own title with its pictures and nothing "being written", search (and Esc), the Month-only switch,
+#   Help's controls change nothing in the calendar (no field, no Undo step), every Show me rings its control, ? opens the
+#   article for what is open (Shift, Build Around, a note editor, the day menu, each Settings tab), no stale wording in
+#   any article, and the facts that mattered most are still said. It replaced the one-page Guide's text checks in
+#   filekeys H1, firstrun H1, noresetall A4, simpostlabel S2, exportnames X7 and swapwords R6 (oskeys H1 / H2 now read the
+#   Keyboard shortcuts article). Found, on its first run, that Esc in the search box closed all of Help, and a Show me
+#   that aimed at a hidden control. 12 cases. Help is chrome only: this leg and npm run check gate it, never the full gate.
+for AFSPEC in pwagate:-:120 pwagatelogic:-:120 cfmove:-:180 whatsnew:-:240 settingswin:-:240 newtab:-:120 \
               interfonts:-:60 monthlayout:-:150 monthlayout:colswap-simpost-refuse:150 \
               loadcarry:-:90 hiatusblank:hiatus-blank:90 hostile:xss-mixed:240 hostile:xss-proto:240 sharecopy2:-:90 loadfail:-:1500 \
               snapoff:snapoff-sheet:60 snapoff:snapoff-onecol:60 snapoff:snapoff-friday:60 \
@@ -2317,6 +2388,7 @@ for AFSPEC in pwagate:-:120 pwagatelogic:-:120 cfmove:-:180 settingswin:-:240 ne
               regioncaveat:-:150 simpostlabel:-:120 prodspan:-:150 winansi:-:150 \
               numclamp:v1.4.0-saved:150 cmdprint:v1.4.0-saved:150 \
               noresetall:-:120 hdrcontrols:carry-rich:170 noswapbtns:colswap-gesture:60 \
+              help:help-demo:400 \
               colswappartial:colswap-widened:120 colswappartial:colswap-widened-reuse:120 \
               swapsplitreuse:swapsplit-reuse:120 \
               hdrrow:-:400 \
@@ -2324,9 +2396,12 @@ for AFSPEC in pwagate:-:120 pwagatelogic:-:120 cfmove:-:180 settingswin:-:240 ne
               datepick:-:150 \
               phiatuspick:-:200 \
               snapbox:-:300 \
+              twodigityear:-:300 \
               endsdate:-:400 \
               prodends:-:400 \
               finishbefore:-:300 \
+              noteplushover:-:120 \
+              weekprompt:-:200 \
               spancounts:-:300 \
               retiredplaces:-:300 \
               caholidays:-:400 \
@@ -2373,9 +2448,11 @@ for AFSPEC in pwagate:-:120 pwagatelogic:-:120 cfmove:-:180 settingswin:-:240 ne
               mvdragcarry:mvdragcarry:400 \
               stalebandkey:stalebandkey:400 \
               shiftheld:shiftheld:300 \
+              shiftwrapfollow:-:400 \
               lastedited:lastedited:400 \
               viewclean:-:1500 \
               wfnotecolors:wfkeys:400 \
+              wfnoteellipsis:noteellipsis:300 \
               noteviews:wfkeys:500 \
               phasenotes:phasenotes:900 \
               phaselink:phasenotes:900 \
@@ -2383,6 +2460,7 @@ for AFSPEC in pwagate:-:120 pwagatelogic:-:120 cfmove:-:180 settingswin:-:240 ne
               phasekeys:phasenotes:900 \
               phasemonth:phasenotes:900 \
               notedates:phasenotes:900 \
+              notephase:phasenotes:900 \
               holidayrename:holidayrename:400 \
               autonoterename:autonoterename:500 \
               autonoteview:autonoterename:500 \
@@ -2423,7 +2501,7 @@ for AFSPEC in pwagate:-:120 pwagatelogic:-:120 cfmove:-:180 settingswin:-:240 ne
               swapsingleshift:swap-holds:200 swapsingleyears:stintswap-chained:200 swapnewphase:swap-holds:300 \
               swapsingleorders:swapsingle-orders:200 \
               comparebreaks:compare-send:300 exportnames:compare-send:300 filenamelist:compare-send:300 \
-              firstrun:-:240 startrecents:-:240; do
+              firstrun:-:240 startrecents:-:240 fileanswer:-:120; do
   AFLEG="${AFSPEC%%:*}"; AFREST="${AFSPEC#*:}"; AFSTATE="${AFREST%%:*}"; AFSECS="${AFREST#*:}"
   [[ $AFSTATE == - ]] && AFSTATE=""
   HARNESS_PAGE="$PAGE" HARNESS_STATE="$AFSTATE" "$HERE/run.sh" "$AFLEG" "$AFSECS" >/dev/null 2>&1
@@ -3471,6 +3549,28 @@ for c in cases:
 sys.exit(0 if cases and all(c.get('pass') is True for c in cases) else 1)
 PYMOS
 
+# ---- mvorderdu: Episodic Prep and Tandem take the month view's reorder grip ---------------------------------
+# ⭐ ADDED 21 Nov 2026 (owner: "Ensure all phases of any type (including sim post, episodic/block prep, and tandem, can be
+# arranged up and down in any order in the month view"). No frozen edit: the grip took Tandem pills in. mvordersp's
+# plumbing on doubleups, April 2027: a loose Tandem's grip (D1), dragged above Production in every week (D2), one undo
+# (D3), saved as "doubleUp" in mvPhaseOrder (D4), the WRITTEN month PDF stacks it the same way (D5); a JOINED Tandem's
+# grip moves the Production line it rides (D6, R6 kept); Prep's grip (D7); Escape (D8). Red on the build before (no
+# grip on a Tandem bar).
+node "$HERE/mvorderdu.mjs" --page "$PAGE" >/dev/null 2>&1
+python3 - "$HERE/mvorderdu.json" "mvorderdu (doubleups)" <<'PYMOD' || FAIL=1
+import json,sys
+path, label = sys.argv[1], sys.argv[2]
+try: a=json.load(open(path))
+except Exception as e:
+    print('  FAIL  '+label+' produced no result: '+str(e)); sys.exit(1)
+if a.get('EX'):
+    print('  FAIL  '+label+' threw: '+str(a['EX'])[:200]); sys.exit(1)
+cases = a.get('cases') or []
+for c in cases:
+    print(('  PASS  ' if c.get('pass') is True else '  FAIL  ')+label+' '+str(c.get('id'))+': '+str(c.get('title',''))[:110])
+sys.exit(0 if cases and all(c.get('pass') is True for c in cases) else 1)
+PYMOD
+
 # ---- hiatusdrag: move a hiatus, or change its first or last week, in the month view -----------------
 # ⭐ ADDED 19 Oct 2026 (HIATUS-DRAG-PLAN.md, owner rulings 1-4). phaseedge's sibling, for the same
 # reason a Node script: trusted CDP input, and a hiatus band is click-through, so every press is made
@@ -4318,6 +4418,17 @@ for PROVER in prove-header-template prove-col-permutation; do
   fi
 done
 
+say ""
+# OUT-29: the build must be the one the run started on (TEST-6: never rebuild dist/ under a live gate).
+GATE_BUILD_END="$( [[ -f "$GATE_PAGEFILE" ]] && shasum -a 256 "$GATE_PAGEFILE" | cut -d' ' -f1 || print missing)"
+if [[ "$GATE_BUILD_END" != "$GATE_BUILD" ]]; then bad "the page changed during the run (sha256 now $GATE_BUILD_END): this result tested two builds"; fi
+GATE_HEAD_END="$(git -C "$GREPO" rev-parse HEAD 2>/dev/null || print unknown)"
+[[ "$GATE_HEAD_END" == "$GATE_COMMIT" ]] || say "  note  HEAD moved during the run, to $GATE_HEAD_END: the result is for $GATE_COMMIT"
+if [[ $FAIL == 0 ]]; then GATE_RESULT="PASSED"; else GATE_RESULT="FAILED"; fi
+gate_record "$GATE_RESULT, finished $(date '+%Y-%m-%d %H:%M:%S %Z')"
+say "--- what this run tested (OUT-29; also in tests/harness/gate-record.txt) ---"
+sed 's/^/  /' "$HERE/gate-record.txt"
+[[ -z "$GATE_DIRTY" ]] || say "  ⚠️  WORKING-TREE RUN: it backs no push. Gate the commit itself (in its own worktree, TEST-6)."
 say ""
 if [[ $FAIL == 0 ]]; then say "=== GATE PASSED ==="; else say "=== GATE FAILED ==="; fi
 exit $FAIL

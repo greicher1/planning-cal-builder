@@ -13,7 +13,7 @@
 
 import { chrome } from '../chrome/bridge.js'
 // The key names the app shows, for the computer it is on (audit 2026-11, WIN-3), and the one test of "is this a Mac".
-import { keyLabel, localizeKeys, platformIsMac } from '../chrome/keys.js'
+import { keyLabel, platformIsMac } from '../chrome/keys.js'
 
 export function initLegacyApp() {
 
@@ -28,7 +28,7 @@ export function initLegacyApp() {
   // They are one action, not two: version.json alone makes every user see an update that
   // isn't there, and APP_VERSION alone makes a real update invisible. The release-cut step in
   // README's changelog rules lists them together for exactly this reason.
-  const APP_VERSION = '1.22.1';
+  const APP_VERSION = '1.23.0';
 
   // ---------- Embedded Carlito ----------
   // The two <script type="text/plain"> blocks above hold Carlito, subset and zlib-compressed,
@@ -421,6 +421,41 @@ export function initLegacyApp() {
              clipped: need > budgetAt(px) };
   }
 
+  // ⛔ FROZEN EDIT EL1 (owner, 21 Nov 2026: "When you increase font size of a note, don't just silently cut off the
+  // text, add an elipses"; picker "Screen + PDF", "Notes and hiatus bands"). A note or hiatus band that needs more lines
+  // than its row holds (cellTextFit's `clipped`: a size picked for it, or a pinned row the shrink floor cannot fit) was
+  // cut by .cell-body's max-height, mid-word or mid-line, with nothing to say text was missing. It now shows the lines
+  // its row holds, the last ending in "…" (-webkit-line-clamp, as the month view's sized notes do). The count is
+  // cellTextFit's own budgetAt at the size drawn, so it is the line budget the fit was decided against.
+  // ⛔ INERT on every cell that is not clipped: '' is appended, so its markup is byte for byte what it was. Screen only:
+  // the waterfall PDF does the same in its own units (wfPdfEllipsize, beside its wrapLines); Excel is unchanged.
+  // ⚠️ A line counts as SHOWN when at least half of it is inside the row (Math.round), never only when all of it is
+  // (budgetAt's floor): every two-line note in a 20 px row is `clipped` at the shrink floor (1.68 lines fit), and its
+  // second line is 84% visible and readable, so a floor would have swapped that line for "…" on every such note. Only
+  // a cell whose wrapped lines run past what shows is clamped; every other returns 0.
+  function cellClampLines(fit, rowPx){
+    if(!fit || !fit.clipped || !fit.wrap || !rowPx) return 0;
+    const shown = Math.max(1, Math.round((rowPx - ROW_TEXT_PAD_PX) / (11 * fit.scale * SHEET_LINE_RATIO)));
+    return fit.lines > shown ? shown : 0;
+  }
+  function cellClampCss(fit, rowPx){
+    const n = cellClampLines(fit, rowPx);
+    return n ? ` display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:${n};` : '';
+  }
+  // The PDF's twin: `lines` are wrapLines' lines for a cell `chars` wide at `px` (the 11 px basis), drawn top-aligned
+  // at `size` in a row `rh` tall (both in the writer's units). The lines past what the row shows (half a line or more)
+  // are dropped and the
+  // last one kept ends in "…", cut back a character at a time until it fits the wrap width, as Chrome's clamp does.
+  // Lines that all fit are returned as they came, so every such cell's PDF bytes are unchanged.
+  function wfPdfEllipsize(lines, chars, px, isBold, rh, size){
+    const show = Math.max(1, Math.round(rh / (size * SHEET_LINE_RATIO)));   // half a line shown counts, as on screen
+    if(lines.length <= show) return lines;
+    const avail = Math.max(1, chars * EXCEL_MDW) * (11 / px);
+    let last = lines[show - 1].replace(/\s+$/, '');
+    while(last && measureTextPx(last + '…', !!isBold) > avail) last = last.slice(0, -1).replace(/\s+$/, '');
+    return lines.slice(0, show - 1).concat([last + '…']);
+  }
+
   // ⛔ FROZEN EDIT R4 (PROPOSED, audit AUD2-044, item 3.1; the owner's D4 = a: "a Notes cell with two holiday lines takes
   // the height it needs"). Every row is ROW_DEFAULT_PX unless dragged, which buys a Notes cell ONE line, so a week showing
   // two holidays (Thanksgiving and the Day After) shrank both to the floor and still cut the second through its middle,
@@ -658,6 +693,12 @@ export function initLegacyApp() {
           if(flows){
             target.style.whiteSpace = fit.wrap ? 'pre-wrap' : 'pre';
             target.style.maxHeight = rowPx ? Math.max(0, rowPx - ROW_TEXT_PAD_PX) + 'px' : '';
+            // ⛔ FROZEN EDIT EL1 (owner, 21 Nov 2026): the render's "…" on a cut note or band, kept in step while a
+            // row or column is dragged (cellClampLines; cleared, as the render leaves it, when nothing is cut).
+            const clampN = cellClampLines(fit, rowPx);
+            target.style.display = clampN ? '-webkit-box' : '';
+            target.style.webkitBoxOrient = clampN ? 'vertical' : '';
+            target.style.webkitLineClamp = clampN ? String(clampN) : '';
             td.style.verticalAlign = fit.wrap ? 'top' : '';
             td.dataset.notefit = fit.scale.toFixed(4);
             td.dataset.notelines = String(fit.lines);
@@ -9245,6 +9286,65 @@ export function initLegacyApp() {
     host.addEventListener('keydown', e=>{ if(e.key === 'Enter') showSnappedMonday(e.target); });
   });
 
+  // ⭐ A TWO-DIGIT YEAR IS THIS CENTURY'S (owner, 4 Nov 2026: "you can type 26 instead of 2026", and the box "should
+  // read 01/04/26"). Chrome's date box takes a typed "26" as the year 0026, which parseDateUTC() refuses (MIN_YEAR):
+  // the box was ringed "Check that year" and the preview blanked. Now a year under 100 becomes 2000 + it once you
+  // finish typing it, through real input and change events, exactly as if 2026 had been typed. The box SHOWS two
+  // digits by CSS alone (legacy.css, "Two-digit years"), so the value, fields.byId and every saved file keep the full
+  // ISO date, and nothing reads a two-digit year anywhere.
+  //   - A YEAR STILL BEING TYPED IS HELD BACK. While the year is under 1000 (0026, or 0002 / 0020 / 0202 on the way
+  //     to 2026), the box's input and change events stop here, so the engine keeps the date it had: no "Check that
+  //     year" ring and no blank preview mid-typing. (Before, typing 2026 flashed both three times; with "26" it would
+  //     have stayed until the box was left.) A four-digit year, a cleared box and the picker's writes pass at once.
+  //   - FINISHED on leaving the box, or on any key but a digit or a delete (Enter, Tab, an arrow, a shortcut such as
+  //     ⌘S, so a save never catches a held year). A digit keeps typing, so 2, 0, 2, 6 still makes 2026. Under 100
+  //     becomes 20xx; 100-999 (a typo) is handed over as typed, so readState() refuses and rings it as before.
+  //   - Which boxes: every date box the pop-out picker serves (DatePop's pickerTarget): the sidebar (.form-panel) and
+  //     the tool popovers (.tools-menu). Never the grid.
+  //   - CAPTURE on the document, so it runs before showSnappedMonday(), the Ends boxes' own handlers, React and a
+  //     tool's Enter: they all see 2026 and treat it as a typed 2026 (a snapped start still shows its Monday).
+  //   - Only a year TYPED in this visit is held, so a 0026 loaded from an older file is left alone (and refused).
+  //   - One undo step: the engine first hears of the edit at 2026, and foldIntoBankedStep() covers the rare case of a
+  //     step banked while a year was held.
+  const yearHeld = new WeakSet();   // date boxes whose typed year is not finished, so the engine has not heard of it
+  let yearReleasing = false;        // our own events, handing a held year over
+  function twoDigitYearBox(t){
+    return t && t.tagName === 'INPUT' && t.type === 'date' && t.closest && (t.closest('.form-panel') || t.closest('.tools-menu')) ? t : null;
+  }
+  function typedYearParts(v){
+    const m = /^(\d{4,})-(\d{2})-(\d{2})$/.exec(v || '');
+    return m ? {y: +m[1], m: m[2], d: m[3]} : null;
+  }
+  function holdUnfinishedYear(e){
+    const el = twoDigitYearBox(e.target);
+    if(!el || yearReleasing) return;
+    const p = typedYearParts(el.value);
+    if(!p || p.y >= 1000){ yearHeld.delete(el); return; }
+    yearHeld.add(el);
+    e.stopImmediatePropagation();
+  }
+  function finishTypedYear(el){
+    if(!el || !yearHeld.has(el)) return;
+    yearHeld.delete(el);
+    const p = typedYearParts(el.value);
+    const before = undoStateJSON();
+    if(p && p.y < 100) el.value = (2000 + p.y) + '-' + p.m + '-' + p.d;
+    yearReleasing = true;
+    try {
+      el.dispatchEvent(new Event('input', {bubbles: true}));
+      el.dispatchEvent(new Event('change', {bubbles: true}));
+    } finally { yearReleasing = false; }
+    foldIntoBankedStep(before);
+  }
+  document.addEventListener('input', holdUnfinishedYear, true);
+  document.addEventListener('change', holdUnfinishedYear, true);
+  document.addEventListener('focusout', e=>{ finishTypedYear(twoDigitYearBox(e.target)); }, true);
+  document.addEventListener('keydown', e=>{
+    const el = twoDigitYearBox(e.target);
+    if(!el || /^[0-9]$/.test(e.key) || e.key === 'Backspace' || e.key === 'Delete') return;
+    finishTypedYear(el);
+  }, true);
+
   // ⭐ THE A + D BLEND (owner, 23 Oct 2026; PHASES-TAB-PLAN.md §3.4a, rulings R6-R10). Every phase card is a HEAD in
   // the phase's colour lightened (60% colour, 40% white, off the row's --phase-color, which paintPhaseSwatch() keeps
   // in step with the swatch): the caret, the colour square, the name (no box; it fades on hover), its tag, the dates
@@ -9418,7 +9518,7 @@ export function initLegacyApp() {
       const swColor = PHASE_COLOR_OPTIONS[autoPhaseColorIndex(p)].color;
       row.style.setProperty('--phase-color', swColor);
       row.innerHTML = `
-        <div class="swatch clickable" id="swatch-${p.key}" style="background:${swColor};" title="Change colour" aria-label="Change colour"></div>
+        <div class="swatch clickable" id="swatch-${p.key}" style="background:${swColor};" title="Change color" aria-label="Change color"></div>
         ${phaseHeadHtml(`<input type="text" class="phase-name-input" id="name-${p.key}" value="${p.label}" placeholder="${p.label}" aria-label="Phase name">`,
           p.key !== 'production' ? MVONLY_TAG(true, MVONLY_PHASE_TITLE) : '',
           `<div class="phase-meta" id="meta-${p.key}"></div>
@@ -9500,7 +9600,7 @@ export function initLegacyApp() {
     // always on (prep is month-only already, plan D2), and the per-episode list sits boxed under its own heading
     // (refreshPrepUI). The old caption sentence went with the tag; its fact is the tag's title.
     row.innerHTML = `
-        <div class="swatch clickable" id="swatch-${PREP_KEY}" style="background:${prepColor};" title="Change colour" aria-label="Change colour"></div>
+        <div class="swatch clickable" id="swatch-${PREP_KEY}" style="background:${prepColor};" title="Change color" aria-label="Change color"></div>
         ${phaseHeadHtml(`<input type="text" class="phase-name-input" id="prep-name" value="${autoPrepName()}" placeholder="${autoPrepName()}" aria-label="Prep name">`,
           MVONLY_TAG(false, 'Working days before each episode’s first shoot day, in the month view and its PDF only'),
           `<div class="phase-meta prep-meta" id="prep-meta"></div>`)}
@@ -10120,7 +10220,7 @@ export function initLegacyApp() {
     const look = duColors();
     row.style.setProperty('--phase-color', look.color);
     row.innerHTML = `
-        <div class="swatch clickable du-swatch" id="swatch-${DU_KEY}" style="background:${look.color};" title="Change colour" aria-label="Change colour"></div>
+        <div class="swatch clickable du-swatch" id="swatch-${DU_KEY}" style="background:${look.color};" title="Change color" aria-label="Change color"></div>
         ${phaseHeadHtml(`<input type="text" class="phase-name-input du-name-input" value="${DU_TITLE}" placeholder="${DU_TITLE}" maxlength="${DU_NAME_MAX}" aria-label="Tandem name" title="What the pills say: Tandem 101 unless you type another name. Each episode or block can have its own name below.">`,
           MVONLY_TAG(false, 'A second crew&rsquo;s days, drawn in the month view and its PDF only. They never change Production&rsquo;s days.'),
           `<div class="phase-meta du-meta"></div>`)}
@@ -10439,7 +10539,7 @@ export function initLegacyApp() {
     // The blend (PHASES-TAB-PLAN.md §3.4a); buildPhaseRows() says what it keeps. The id'd controls are in their old
     // order: name, start, unit, weeks, days, end, snap, wknum, then the hiatus.
     row.innerHTML = `
-      <div class="swatch clickable" id="swatch-${key}" style="background:${opt.color};" title="Change colour" aria-label="Change colour"></div>
+      <div class="swatch clickable" id="swatch-${key}" style="background:${opt.color};" title="Change color" aria-label="Change color"></div>
       ${phaseHeadHtml(`<input type="text" class="phase-name-input" id="name-${key}" placeholder="Phase name" aria-label="Phase name">`,
         MVONLY_TAG(true, MVONLY_PHASE_TITLE),
         `<div class="phase-meta" id="meta-${key}"></div>
@@ -11022,7 +11122,7 @@ export function initLegacyApp() {
       const can = weeks.length > 0;
       if(sw.classList.contains('clickable') !== can){
         sw.classList.toggle('clickable', can);
-        sw.title = can ? 'Change colour' : 'Enter its dates to choose a colour';
+        sw.title = can ? 'Change color' : 'Enter its dates to choose a color';
         sw.setAttribute('aria-label', sw.title);
       }
     });
@@ -11110,7 +11210,7 @@ export function initLegacyApp() {
       const can = keys.length > 0;
       if(sw.classList.contains('clickable') !== can || !sw.title){
         sw.classList.toggle('clickable', can);
-        sw.title = can ? 'Change colour' : 'Enter its dates to choose a colour';
+        sw.title = can ? 'Change color' : 'Enter its dates to choose a color';
         sw.setAttribute('aria-label', sw.title);
       }
     });
@@ -11236,7 +11336,7 @@ export function initLegacyApp() {
     row.innerHTML = `
       <div class="hiatus-head">
         ${HIATUS_COLLAPSE_BTN}
-        <div class="swatch clickable hiatus-swatch" title="Change colour" aria-label="Change colour"></div>
+        <div class="swatch clickable hiatus-swatch" title="Change color" aria-label="Change color"></div>
         <div class="hiatus-head-text">
           <input type="text" class="hiatus-name" placeholder="Hiatus" value="${escAttr(prefillName)}" aria-label="Hiatus name">
           <div class="hiatus-range"></div>
@@ -11433,9 +11533,22 @@ export function initLegacyApp() {
     let grip = null, shownFor = null, drag = null;
     // Sim Post included (SO1, 11 Nov 2026): its bar carries data-sp on screen and stands in the order as MV_SIMPOST_KEY.
     const effectiveOrder = ()=> mvOrderKeys((currentSchedule && currentSchedule.segments) || [], currentSchedule);
-    // Not a double-up pill (DOUBLE-UP-DAYS-PLAN.md): it rides Production's line or sits loose, and has no order of its own.
-    const BAR_SEL = '.mv-pill[data-ph]:not([data-du]), .mv-pill[data-sp]';
-    const barKey = p=> p.getAttribute('data-ph') || (p.hasAttribute('data-sp') ? MV_SIMPOST_KEY : null);
+    // ⭐ EVERY BAR KIND TAKES THE GRIP (owner, 21 Nov 2026: "Ensure all phases of any type (including sim post,
+    // episodic/block prep, and tandem, can be arranged up and down in any order in the month view"). A bar's place in
+    // the order is the SEGMENT that draws it, which is what frozen E1 / SO1 order:
+    //  - Sim Post: MV_SIMPOST_KEY (data-sp, SO1).
+    //  - Episodic / Block Prep: its own segment, PREP_KEY, already a data-ph bar, so all the preps move as one row
+    //    (they stack among themselves by unit order, P5).
+    //  - TANDEM (a double-up pill, data-du): until today no grip at all. A LOOSE one (moved, the last unit's, or a
+    //    calendar labelled by Production Week) is drawn by the double-up segment's own runs, so it is DU_KEY in the
+    //    order like any phase. A JOINED one rides its episode's line inside Production's runs (owner ruling R6,
+    //    mvJoinDoubleUps), so its grip moves PRODUCTION, the line it is part of: it cannot leave its episode without
+    //    undoing R6. duRidesProduction() decides from the schedule, as the renderer did.
+    const BAR_SEL = '.mv-pill[data-ph], .mv-pill[data-sp]';
+    const barKey = p=>{
+      if(p.hasAttribute('data-du')) return duRidesProduction(currentSchedule, p.getAttribute('data-du')) ? 'production' : DU_KEY;
+      return p.getAttribute('data-ph') || (p.hasAttribute('data-sp') ? MV_SIMPOST_KEY : null);
+    };
     function gripEl(){
       if(grip) return grip;
       grip = document.createElement('div');
@@ -14123,6 +14236,42 @@ export function initLegacyApp() {
         + ' in Show info to schedule Production';
   }
 
+  // ✅ "ENTER A WEEK COUNT" WAITS TO BE ASKED FOR (owner, 19 Nov 2026: "this message should only show up when someone
+  // clicks enter (even tho i know the app doesn't need enter to be clicked) or when they click the start after or
+  // finish before buttons"). Frozen render() writes the red "Enter a week count to include this phase" the moment a
+  // Weeks card has a start and no length, i.e. while the user is still typing the card in. So the line is HIDDEN from
+  // outside (the meta observer below, sanctioned pattern 3), never rewritten: a class on the line, `is-quiet`, until
+  // the card is ARMED by Enter in any of its boxes or a click on its ↳ Start after / ↳ Finish before. Arming is
+  // session only, never saved, and lapses by itself the moment the line says anything else (a length typed, the start
+  // cleared), so the next start typed on that card waits again. Only that one sentence, word for word: Production's
+  // "shooting day count" line, "of 1 or more" (a 0 typed is an answer, not a blank), the start-date prompt and a Days /
+  // Dates card's own unitmeta line are untouched.
+  const WEEK_COUNT_PROMPT = 'Enter a week count to include this phase';
+  const weekPromptArmed = new Set();   // meta-<key> ids whose prompt was asked for
+  // One case frozen render() leaves blank: a Weeks card on Ends with an end date and no length (where Finish before
+  // puts an empty card, R5), because it asks for a length only beside a START. An armed card says it there too, in the
+  // frozen line's own red; every render blanks it again and this puts it back, the same idempotent shape as above.
+  function reflectWeekCountPrompt(){
+    document.querySelectorAll('#phase-rows .phase-meta[id^="meta-"], #custom-phase-rows .phase-meta[id^="meta-"]').forEach(el=>{
+      const key = el.id.slice(5);
+      if(!el.textContent && weekPromptArmed.has(el.id) && phaseEnds[key] && key !== 'production'){
+        const wk = document.getElementById('weeks-' + key), en = document.getElementById('end-' + key);
+        if(wk && !wk.value && en && en.value){ el.textContent = WEEK_COUNT_PROMPT; el.style.color = 'var(--danger)'; }
+      }
+      const prompt = el.textContent === WEEK_COUNT_PROMPT;
+      if(!prompt) weekPromptArmed.delete(el.id);
+      const quiet = prompt && !weekPromptArmed.has(el.id);
+      if(el.classList.contains('is-quiet') !== quiet) el.classList.toggle('is-quiet', quiet);
+    });
+  }
+  function armWeekCountPrompt(fromEl){
+    const row = fromEl && fromEl.closest && fromEl.closest('.phase-row');
+    const meta = row && row.querySelector('.phase-meta[id^="meta-"]');
+    if(!meta) return;
+    weekPromptArmed.add(meta.id);
+    reflectWeekCountPrompt();
+  }
+
   // ⚠️ HIDDEN since 2 Nov 2026: the counts under Production's span replaced this line on the card (owner, "D replaces
   // the whole line"; prodSpanParts). It is still written, as the readout of the walk's halves and days on the floor
   // that the halfworked, overrides and mvmenu legs read. Its "off" counts every Off mark in the shot range; the span's
@@ -16039,9 +16188,18 @@ export function initLegacyApp() {
       const enCell = holidayEnableShown(schedule, h)
         ? '<span class="hv-cell"'+wk+'><input type="checkbox" class="hv-en" aria-label="Enable '+label+'" data-hid="'+escHtml(h.hid)+'"'+(on?' checked':'')+(weekend?' data-weekend="1"':'')+'></span>'
         : '<span class="hv-cell hv-en-na"></span>';
+      // ⭐ THE NAME RENAMES IN PLACE (owner, 21 Nov 2026: "No text box until you hover over the title similar to how
+      // the episode names in the production phase section work"). It reads as text; pointing at it draws the box and a
+      // click edits it (.hv-name-edit, legacy.css). Enter or leaving it renames the holiday everywhere it shows, as the
+      // month view's holiday editor does (commitHolidayNameEdit -> setHolidayName); Esc puts it back; cleared, it is
+      // its own name again. A plaintext contenteditable rather than an <input>, so a long name still wraps, and the
+      // name stays .hv-name's first text (legs read it there). No id: nothing here may reach fields.byId.
+      const nameEdit = '<span class="hv-name-edit" contenteditable="plaintext-only" spellcheck="false" role="textbox"'
+        + ' aria-label="Name of '+label+'" data-hid="'+escHtml(h.hid)+'" data-iso="'+escHtml(isoOf(h.date))+'"'
+        + ' data-name="'+escHtml(h.name)+'" data-orig="'+escHtml(h.origName || h.name)+'">'+escHtml(h.name)+'</span>';
       return '<div class="hv-row" data-hid="'+escHtml(h.hid)+'">'
         + '<span class="hv-label'+dim+'" title="'+label+renamed+'">'
-        +   '<span class="hv-name">'+escHtml(h.name)+tag+oor+'</span>'
+        +   '<span class="hv-name">'+nameEdit+tag+oor+'</span>'
         +   '<span class="hv-date">'+fmtShort(h.date)
         +     (costsDay[h.iso] ? ' <span class="hv-shoot" title="Falls on a day Production would have shot, so the shoot runs a day longer.">Costs a shoot day</span>' : '')
         // Why a box under Production carries no "Costs a shoot day" (owner, 11 Nov 2026: "whats happening here where
@@ -16096,8 +16254,29 @@ export function initLegacyApp() {
         + '<div class="hv-run-rows">' + r.rows.map(rowHtml).join('') + '</div></div>';
     });
     listEl.classList.toggle('hv-has-strips', runs.some(r=> !!r.seg));
-    listEl.innerHTML = html;
+    // A name being renamed survives a redraw (the list is rewritten on every render, and a scenario probe or any other
+    // render can land mid-typing): its text and caret go into the new row's name, still focused. hvNameRedrawing keeps
+    // the old one's focusout, if Chrome sends one as it is removed, from committing half a name.
+    const ae = document.activeElement;
+    let editing = null;
+    if(ae && ae.classList && ae.classList.contains('hv-name-edit') && listEl.contains(ae)){
+      const sel = window.getSelection();
+      editing = {hid: ae.dataset.hid, text: ae.textContent,
+                 at: (sel && sel.rangeCount && ae.contains(sel.anchorNode)) ? sel.anchorOffset : ae.textContent.length};
+    }
+    hvNameRedrawing = true;
+    try { listEl.innerHTML = html; } finally { hvNameRedrawing = false; }
+    if(editing){
+      const el = [...listEl.querySelectorAll('.hv-name-edit')].find(x=> x.dataset.hid === editing.hid);
+      if(el){
+        el.textContent = editing.text;
+        el.focus({preventScroll: true});
+        const tn = el.firstChild, sel = window.getSelection();
+        if(tn && sel){ const r = document.createRange(); r.setStart(tn, Math.min(editing.at, tn.length)); r.collapse(true); sel.removeAllRanges(); sel.addRange(r); }
+      }
+    }
   }
+  var hvNameRedrawing = false;
 
   // Rebuilding markup with innerHTML replaces the scroll containers themselves, which puts them
   // back at the top -- and rebuilding the sidebar can change the page height, taking the window's
@@ -18457,6 +18636,13 @@ export function initLegacyApp() {
     });
     return out;
   }
+  // Is the double-up `id` drawn on its episode's line inside Production's runs (mvJoinDoubleUps), rather than as one of
+  // the double-up segment's own loose pills (duLooseRunsForWeek, the same test)? The month reorder grip asks it.
+  function duRidesProduction(schedule, id){
+    const seg = duSegOf(schedule);
+    const du = seg && (seg.dus || []).find(x=> x.id === id);
+    return !!(du && du.joined && productionSplits(productionUnits(schedule)));
+  }
   // The double-up segment's own pills in one row: every double-up that is not riding Production's line.
   function duLooseRunsForWeek(schedule, weekStart, seg){
     const split = productionSplits(productionUnits(schedule));
@@ -18888,7 +19074,8 @@ export function initLegacyApp() {
           const hPx = 11 * hFit.scale;
           const hFitCss = `white-space:${hFit.wrap ? 'pre-wrap' : 'pre'};`
             + (Math.abs(hPx - 11) > 0.01 ? ` font-size:${hPx.toFixed(2)}px;` : '')
-            + ` max-height:${Math.max(0, (sheetRowPx(schedule, r)) - ROW_TEXT_PAD_PX)}px;`;
+            + ` max-height:${Math.max(0, (sheetRowPx(schedule, r)) - ROW_TEXT_PAD_PX)}px;`
+            + cellClampCss(hFit, sheetRowPx(schedule, r));   // ⛔ FROZEN EDIT EL1: "…" on a cut band
           bodyHtml += `<td class="sheet-hiatus-cell" title="Double-click to rename or recolor this hiatus" data-week="${hKey}" data-default-label="${HIATUS_DEFAULT_LABEL}" data-notelines="${hFit.lines}" colspan="${mc+nCs}" style="background:${hCol}; color:${textColorFor(hCol)}; cursor:text; ${hFit.wrap?'vertical-align:top;':''} ${edgeLast?'border-right:2px solid var(--text);':''}${textStyleCss(hts)}"><div class="cell-body" style="${hFitCss}">${escHi(hTxt)}</div></td>`;
         } else {
           // Lay out the phase area: stable slots, lone phases span empty slots, and
@@ -18958,7 +19145,8 @@ export function initLegacyApp() {
               const phPx = 11 * phFit.scale;
               const phCss = `white-space:${phFit.wrap ? 'pre-wrap' : 'pre'};`
                 + (Math.abs(phPx - 11) > 0.01 ? ` font-size:${phPx.toFixed(2)}px;` : '')
-                + ` max-height:${Math.max(0, (sheetRowPx(schedule, r)) - ROW_TEXT_PAD_PX)}px;`;
+                + ` max-height:${Math.max(0, (sheetRowPx(schedule, r)) - ROW_TEXT_PAD_PX)}px;`
+                + cellClampCss(phFit, sheetRowPx(schedule, r));   // ⛔ FROZEN EDIT EL1: "…" on a cut band
               // Same span-drag hooks a phase cell gets (own/lmin/rmax/a/b/nphases), so a hiatus
               // band can be double-clicked or dragged across its column exactly like an active
               // phase (owner, 1 Sep 2026). data-week here is deliberately the PLAIN date to match
@@ -19001,7 +19189,8 @@ export function initLegacyApp() {
               + (Math.abs(fitPx - 11) > 0.01 ? ` font-size:${fitPx.toFixed(2)}px;` : '')
               // Every row caps its text now, not just a hand-dragged one: they all start at the
               // default height, so they all get the same line budget.
-              + ` max-height:${Math.max(0, (sheetRowPx(schedule, r)) - ROW_TEXT_PAD_PX)}px;`;
+              + ` max-height:${Math.max(0, (sheetRowPx(schedule, r)) - ROW_TEXT_PAD_PX)}px;`
+              + cellClampCss(fit, sheetRowPx(schedule, r));   // ⛔ FROZEN EDIT EL1: "…" on a cut note
             bodyHtml += `<td class="sheet-note-cell has-note" title="Double-click to edit this note" data-week="${weekDateKey}" data-notefit="${fit.scale.toFixed(4)}" data-notelines="${fit.lines}" style="background:${nc}; color:${textColorFor(nc)}; ${fit.wrap?'vertical-align:top;':''} ${isLast?'border-right:2px solid var(--text);':''}${textStyleCss(nts)}"><div class="cell-body" style="${fitCss}">${esc(noteText)}</div></td>`;
           } else {
             bodyHtml += `<td class="sheet-note-cell" title="Double-click to add a note" data-week="${weekDateKey}" ${isLast?'style="border-right:2px solid var(--text);"':''}><span class="note-add-hint">+</span></td>`;
@@ -19333,22 +19522,46 @@ export function initLegacyApp() {
         ).join('')}</div>`
       : notePaletteRowsHtml(curColor);
     // Day picker: the waterfall's unit is a week, so a note typed here needs a day before the
-    // month view can place it. It is opt-in rather than another required field: its empty choice reads "No date"
-    // (owner, 17 Nov 2026: "the default, for Day should be "No date" rather than Mon (default)"), and a note left on
-    // it still sits on its week's Monday in the month view (a linked one on its phase's first day that week, R6(a)),
-    // the same fallback as before. Only the words changed: until then it read "Mon (default)", or "First day
-    // (default)" on a note that stays with a phase.
+    // month view can place it. It is opt-in rather than another required field: its empty choice reads
+    // "Default (Monday)" (owner, 19 Nov 2026: "Default (Monday)" and then keep Mon xx/xx/xx), and a note left on it sits
+    // on its week's Monday in the month view, with no date added to its text and moving with its week. A note that stays
+    // with a phase sits on that phase's first day that week (R6(a)), so there it names that day: "Default (Wednesday)"
+    // (dayDefaultLabel, re-read when Stays with changes). Words only. It read "Mon (default)" / "First day (default)"
+    // until 17 Nov 2026, then "No date" for two days, which was true of the waterfall and wrong about the month view.
+    // ⛔ Picking "Mon 7/6/26" is NOT the same as the default: it stamps the date into the text, keeps the note on that
+    // date when the calendar shifts, and on a linked note fixes the weekday. Both stay in the list.
     const existing = userNotes[weekKey];
     // ⭐ STAYS WITH (PHASE-LINKED-NOTES-PLAN.md §4.4, rulings R1, R2(a), R3(a); step 2): what this week's note can stay
     // with. A cell whose one note is linked opens on that note's home and its day (`dow`, or a shoot day).
     const link = isHiatus ? null : wfLinkContext(weekKey);
     const linkSingle = link && link.single;
+    // ⭐ A NEW NOTE STAYS WITH ITS PHASE WEEK BY DEFAULT (owner, 19 Nov 2026: "New default, notes should stay with their
+    // specifc phase week and not the specific actual week"; pickers "First in the list", "Leave them on their week").
+    // In a cell holding no note of the user's yet (no typed line of the week's own beyond its automatic text, no linked
+    // note), the row starts on the FIRST phase it offers (the left-most phase cell of the row) instead of the week.
+    // `sel0` still says what the cell holds ('' = the week), so saving with the row left alone takes the "changed"
+    // branch of commitActiveNoteEditor and links the typed lines to that phase week, exactly as picking it did. A cell
+    // that already holds a week note opens on the week as before, so no saved note changes home. `init` is only the
+    // row's starting choice.
+    // ⛔ ONLY WHEN THAT PHASE WEEK HOLDS NO NOTE YET (newNoteLinkKey): a phase week holds ONE linked note (the save
+    // format's `<phase>@<n>` key), so a second would JOIN the first -- taking its day, its colour and, for a note made in
+    // the Month view, leaving the waterfall. A cell whose first phase week is taken starts on the week, as before.
+    const startKey = (link && !link.single && !link.visitors.length && !wfCellHasOwnLines(weekKey, autoNotes))
+      ? newNoteLinkKey(link.opts) : '';
+    if(startKey) link.init = startKey;
+    if(link && link.init === undefined) link.init = link.sel0;
     const pinnedDate = linkSingle ? (linkSingle.dated ? linkSingle.dayIso : '')
                      : ((!isHiatus && existing && typeof existing === 'object' && existing.date) ? existing.date : '');
     // Note cells key off a plain week ISO; per-phase hiatus cells key off "week|phase", which
     // isn't a parseable date. The day picker is only built for notes, so skip it for hiatus.
     const weekStart = isHiatus ? null : parseDateUTC(weekKey);
     const DOW = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+    // The Day list's default, by what the note stays with ('' = the week): see the Day picker's note above.
+    const DOW_FULL = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
+    const dayDefaultLabel = linkKey=>{
+      const d = linkKey ? phaseNoteDefaultDay(linkKey, currentSchedule) : null;
+      return 'Default (' + (d ? DOW_FULL[(d.getUTCDay() + 6) % 7] : 'Monday') + ')';
+    };
     const dayOpts = weekStart ? DOW.map((nm,i)=>{
       const dIso = isoOf(addDays(weekStart, i));
       const sel = (pinnedDate === dIso) ? ' selected' : '';
@@ -19368,7 +19581,7 @@ export function initLegacyApp() {
     // .note-link-row, .note-color-row, .note-view-row, .wf-note-items); each is a `.note-item` of `.note-list`.
     const dayRow = isHiatus ? '' : `<div class="note-item note-day-row"${typedShown ? '' : ' style="display:none"'}>
       <label class="note-line"><span class="note-row-name">Day</span><select class="note-day-select">
-        <option value=""${pinnedDate?'':' selected'}>No date</option>
+        <option value=""${pinnedDate?'':' selected'}>${escHtml(dayDefaultLabel(link ? link.sel0 : ''))}</option>
         ${dayOpts}
       </select></label>
     </div>`;
@@ -19378,9 +19591,9 @@ export function initLegacyApp() {
     // the other linked notes drawn here. ⛔ The select has NO id: collectFieldValues() sweeps select[id], and this is a
     // note's own setting, never a calendar field. Shown with the Day row: for typed text (a linked note's included).
     const linkRow = !link ? '' : `<div class="note-item note-link-row"${typedShown ? '' : ' style="display:none"'}>
-      <label class="note-line"><span class="note-row-name">Stays with</span><select class="note-link-select" title="What this note stays with when phases move">
-        <option value=""${link.sel0 ? '' : ' selected'}>Week of ${escHtml(fmtShort(link.week))}</option>
-        ${link.opts.map(o=> `<option value="${escHtml(o.value)}"${o.value === link.sel0 ? ' selected' : ''}>${escHtml(o.label)}</option>`).join('')}
+      <label class="note-line"><span class="note-row-name">Stays with</span><select class="note-link-select" title="What this note stays with when phases move"${link.init !== link.sel0 ? ' data-new-note' : ''}>
+        <option value=""${link.init ? '' : ' selected'}>Week of ${escHtml(fmtShort(link.week))}</option>
+        ${link.opts.map(o=> `<option value="${escHtml(o.value)}"${o.value === link.init ? ' selected' : ''}>${escHtml(o.label)}</option>`).join('')}
       </select></label>
       <div class="note-link-hint"></div>
       <div class="note-link-also" hidden></div>
@@ -19432,7 +19645,7 @@ export function initLegacyApp() {
                                                      : 'Renames it wherever it shows. Its date follows the schedule.') : '';
     // Colour, the list's third row: its name, the picked colour's name at the right, then the swatches (a hiatus band's
     // standard ten, a note's whole palette in two rows, ten then eight).
-    const colourRow = `<div class="note-item note-colour-item"><div class="note-line"><span class="note-row-name">Colour</span>`
+    const colourRow = `<div class="note-item note-colour-item"><div class="note-line"><span class="note-row-name">Color</span>`
       + `<span class="note-colour-name">${escHtml(noteColourName(curColor))}</span></div>${swatchRows}</div>`;
     pop.innerHTML = `<div class="note-pop-head"><div class="note-pop-heading"><span class="note-pop-title">${escHtml(popName)}</span>`
       + ` <span class="note-pop-when">${escHtml(popWhen)}</span></div>${headBtn}</div>
@@ -19546,11 +19759,14 @@ export function initLegacyApp() {
                         escBase: textVal};   // what Esc compares the box with: it keeps a changed note (AUD2-040)
 
     // Stays with: the hint says what will happen (R1), the waiting message is R3(a)'s, and the "Also here" line R2(a)'s.
-    // The Day list's empty choice reads "No date" whatever the row says (17 Nov 2026); it no longer changes with it.
+    // The Day list's empty choice names the day the note would sit on (19 Nov 2026), so it follows the row: Monday on the
+    // week, the phase's first day that week on a phase.
     const linkSel = pop.querySelector('.note-link-select');
     const reflectLinkRow = ()=>{
       if(!linkSel || !link) return;
       const v = linkSel.value, o = link.opts.find(x=> x.value === v);
+      const dflt = pop.querySelector('.note-day-select option[value=""]');
+      if(dflt) dflt.textContent = dayDefaultLabel(v);
       const hint = pop.querySelector('.note-link-hint'), also = pop.querySelector('.note-link-also');
       hint.classList.remove('is-wait');
       if(!v || !o) hint.textContent = 'Stays on the week of ' + fmtShort(link.week) + ', whatever the phases do.';
@@ -19798,16 +20014,51 @@ export function initLegacyApp() {
       //    cell's look, R7(a)), or the week's own note (each linked note's look going to the week where it has none).
       //    Automatic lines stay with the week: they follow their phase anyway.
       const link = activeNoteEditor.link, linkSelEl = pop.querySelector('.note-link-select');
-      const sel0 = link ? link.sel0 : '', choice = linkSelEl ? linkSelEl.value : sel0;
+      // A row the editor is hiding (a rename of a cell's one automatic note or holiday, a box holding only other notes'
+      // lines) chose nothing: since the new default (19 Nov 2026) its select can sit on a phase while hidden, and that
+      // must never link an automatic note's renamed line.
+      const linkRowShown = !!linkSelEl && pop.querySelector('.note-link-row').style.display !== 'none';
+      const sel0 = link ? link.sel0 : '', choice = linkRowShown ? linkSelEl.value : sel0;
       const visitorKeys = (link ? link.visitors : []).map(e=> e.key).filter(k=> phaseNotes[k]);
       let own, ownDate = chosenDate, lookNote = null;   // lookNote: the linked note a colour picked here goes on
+      let preEdits = null;                               // the automatic lines' edits, when worked out before linking
       if(choice === sel0){
         own = wfLinkedLineEdits(weekKey, ownBefore, afterMonth, sel0 ? {key: sel0, dayIso: linkDay} : null);
+        // ⭐ ONE CELL, ONE HOME (R2(a)), for a line ADDED too (owner, 20 Nov 2026: "yeah do the case 3 thing"). The editor
+        // opened on the cell's one linked note says "Stays with Production wk 4" for the whole cell, so a line typed beside
+        // that note JOINS it and moves with it. Until now it was left as the week's own text: after the phase moved, the
+        // note was in one week and the line added to it in another. The week's automatic lines are worked out first
+        // (wfLineEdits, `preEdits`, as the "changed" branch does), so a renamed automatic line stays that note, renamed,
+        // and is never swept in; they stay the week's. The Day stamped on the added line comes off (the note's weekday
+        // has it, D3). To keep a line on the week, pick "Week of …" for the cell.
+        if(sel0 && phaseNotes[sel0]){
+          preEdits = wfLineEdits(weekKey, ownBefore, own, autoIn);
+          if(preEdits) autoIn = preEdits.autoNotes;
+          const autoSet = new Set(split0(autoNotesText(autoIn)));
+          const left = split0(preEdits ? preEdits.text : own);
+          const added = left.filter(l=> !autoSet.has(l));
+          const day = linkDay ? parseDateUTC(linkDay) : null;
+          if(added.length && day){
+            added[added.length - 1] = stripTypedDate(added[added.length - 1], day);
+            if(!added[added.length - 1]) added.pop();
+          }
+          if(added.length) phaseNotes[sel0].text = split0(phaseNotes[sel0].text).concat(added).join('\n');
+          own = left.filter(l=> autoSet.has(l)).join('\n');
+        }
         if(sel0) ownDate = '';                            // the Day picker was the linked note's
         lookNote = sel0 || visitorKeys.find(k=> phaseNotes[k]) || null;
       } else {
+        // ⭐ A box linked to a phase week may also RENAME or TAKE OUT one of the week's automatic notes or holidays in the
+        // same save (19 Nov 2026, now that a new note links by default). Those edits are worked out on the whole box
+        // first (wfLineEdits, its content alignment; the linked lines it held count as kept), so a renamed automatic line
+        // stays that note, renamed, and is not swept into the linked note's text, and the week's own save below does not
+        // read it a second time (`preEdits`). With no phase chosen the week's save does it, as it always has.
+        if(choice){
+          preEdits = wfLineEdits(weekKey, [ownBefore].concat(linkedBefore).filter(Boolean).join('\n'), afterMonth, autoIn);
+          if(preEdits) autoIn = preEdits.autoNotes;
+        }
         const autoSet = new Set(autoNotesText(autoIn).split('\n').map(l=> l.trim()).filter(Boolean));
-        const lines = afterMonth.split('\n').map(l=> l.trim()).filter(Boolean);
+        const lines = (preEdits ? preEdits.text : afterMonth).split('\n').map(l=> l.trim()).filter(Boolean);
         const look = wfCellLook(weekKey, visitorKeys);
         visitorKeys.forEach(k=>{ delete phaseNotes[k]; });
         if(choice){
@@ -19849,10 +20100,11 @@ export function initLegacyApp() {
         if(wfClearOwnNote(weekKey)) renamed = true;
         auto = sheetAutoNotesFor(weekKey);
       } else {
-        renamed = wfLineEdits(weekKey, ownBefore, own, autoIn);
+        renamed = preEdits ? null : wfLineEdits(weekKey, ownBefore, own, autoIn);
         auto = renamed ? renamed.autoNotes : autoIn;
         saveNoteEdit(weekKey, renamed ? renamed.text : own, auto, ownDate);
       }
+      if(preEdits) renamed = renamed || true;           // an automatic line renamed or taken out: rebuilt below
       if(switched) renamed = renamed || true;
       // A linked note made, renamed, moved or deleted is a new line where computeSchedule places it, so the calendar is
       // rebuilt (update(), not render()).
@@ -21231,19 +21483,42 @@ export function initLegacyApp() {
         parked = kp.n > weeks.length;
         week = parseDateUTC(weeks[Math.min(kp.n, weeks.length) - 1]);
         if(Number.isInteger(v.dow) && v.dow >= 0 && v.dow <= 6){ day = addDays(week, v.dow); dated = true; }
-        else {
-          const from = seg.start > week ? seg.start : week, to = addDays(week, 7) < seg.end ? addDays(week, 7) : seg.end;
-          for(let d = from; d < to && !day; d = addDays(d, 1))
-            if(segCoversDate(seg, d) && !hiatuses.some(h=> d >= h.start && d < h.end) && !isPhaseHiatusDate(seg, d)) day = d;
-          if(!day) day = from;
-        }
+        else day = phaseWeekFirstDay(seg, week, hiatuses);
       }
-      if(dated) lines[lines.length - 1] += ' ' + fmtShort(day);
+      // ⭐ A note hidden from the waterfall (a note made in the Month view, R10(a)) is drawn WITHOUT the date (owner's
+      // picker "Drop the date", 19 Nov 2026, once every new Month note links to a phase by default): it sits on its own
+      // day there, as a Month note always did, so "Rig check 7/8/26" read twice. A note the waterfall also shows keeps
+      // it, as a waterfall line does in both views. `dated` still says it has its own day.
+      if(dated && v.sheetHidden !== true) lines[lines.length - 1] += ' ' + fmtShort(day);
       const wk = isoOf(week);
       (out[wk] || (out[wk] = [])).push({key: k, phase: kp.phase, n: kp.n, day: kp.day, line: lines.join('\n'),
                                         dayIso: isoOf(day), dated, parked});
     });
     return out;
+  }
+  // A phase's first day in one week (its Monday), as the month view draws its bar (R6(a)): the day a linked note with no
+  // weekday of its own sits on. autoNoteEdgeDefs' drawn() rule, so for Production it is the first SHOOT day. Shared by
+  // placePhaseNotes and the waterfall note editor's "Default (<day>)" (owner, 19 Nov 2026), so the label names the day
+  // the note is drawn on.
+  function phaseWeekFirstDay(seg, week, hiatuses){
+    const from = seg.start > week ? seg.start : week, to = addDays(week, 7) < seg.end ? addDays(week, 7) : seg.end;
+    for(let d = from; d < to; d = addDays(d, 1))
+      if(segCoversDate(seg, d) && !(hiatuses || []).some(h=> d >= h.start && d < h.end) && !isPhaseHiatusDate(seg, d)) return d;
+    return from;
+  }
+  // The day a linked note on `key` (<phase>@<n> or production@day<n>) sits on when no weekday is picked, from `sch`, as
+  // placePhaseNotes places it; null when the phase has no dates. What the Day list's default names (owner, 19 Nov 2026).
+  function phaseNoteDefaultDay(key, sch){
+    const kp = phaseNoteKeyParts(key);
+    const seg = kp && sch && (sch.segments || []).find(s=> s.key === kp.phase && !s.prep);
+    if(!seg) return null;
+    if(kp.day){
+      const sd = seg.shootDays || [];
+      return sd.length ? parseDateUTC(sd[Math.min(kp.n, sd.length) - 1]) : null;
+    }
+    const weeks = Object.keys(seg.weekNo || {}).sort();
+    if(!weeks.length) return null;
+    return phaseWeekFirstDay(seg, parseDateUTC(weeks[Math.min(kp.n, weeks.length) - 1]), sch.hiatuses);
   }
   // The linked notes drawn in one week (its Monday's ISO), in the schedule effectiveNoteText's callers draw: theirs is
   // always currentSchedule (frozen render(), exportExcel, buildWaterfallPdf, sheetColumnWidths, sheetRowCount), as
@@ -21260,6 +21535,22 @@ export function initLegacyApp() {
   }
   // Does the week hold typed text of its own? Then the cell is that note's and keeps its look (R7(a): "the note that
   // stayed owns it", mergeNoteValues' rule); a visiting linked note never recolours it.
+  // True when the week's own note holds a line the user typed: a line of its text that is not one of the week's
+  // automatic notes or holidays (a note can hold that text word for word, wfOwnNoteText). What decides whether the note
+  // editor's Stays with starts on a phase (a new note) or on the week (a note already there), 19 Nov 2026.
+  // The link a NEW note starts on (19 Nov 2026): the first option Stays with offers (the row's left-most phase; on a shoot
+  // day Production's shoot day), but only while NO note is linked there yet, else '' (the week / the day). A phase week
+  // holds one linked note (`<phase>@<n>`, a permanent key shape), and joining a second onto it would move it to the
+  // first one's day and drop its colour (found by mvnotes V4: five notes pasted Mon-Fri of one prep week became one note
+  // on Monday). Read by both editors and both pastes, so they agree.
+  function newNoteLinkKey(opts){
+    const o = (opts || [])[0];
+    return o && o.value && !phaseNotes[o.value] ? o.value : '';
+  }
+  function wfCellHasOwnLines(weekKey, autoNotes){
+    const auto = new Set(split0(autoNotesText(autoNotes || [])));
+    return split0(wfOwnNoteText(weekKey, autoNotes || [])).some(l=> !auto.has(l));
+  }
   function wfOwnTyped(weekKey){
     return userNoteList(weekKey).some(n=> String((n && n.text) || '').trim());
   }
@@ -22145,6 +22436,20 @@ export function initLegacyApp() {
   function pcIsUnitKind(kind){ return typeof kind === 'string' && kind.indexOf(PC_KIND + '-') === 0; }
   function pcCleanWeeks(v){ return (Number.isInteger(v) && v >= 1 && v <= PC_MAX_WEEKS) ? v : null; }
   const AUTO_NOTE_OPT_IN = new Set(AUTO_NOTE_PHASE_EDGES.map(e=> e.kind).concat([PC_KIND]));
+    // ⭐ POST'S "FINAL DELIVERY" STARTS ON FOR NEW CALENDARS (owner, 19 Nov 2026: "Final Delivery note should be enabled
+  // by default"). It stays an opt-in kind, so a calendar saved without it ticked (every file before today, and every one
+  // whose owner unticked it) still opens with it off: only a NEW calendar starts ticked, colReuse's pattern. Two places
+  // use this: the boot, just before restoreSavedState(), and New / Reset All (resetAll()). ⛔ An absent autoNotesOn
+  // still restores as none: never flip that in applyStateSnapshot(). A new calendar's file therefore carries
+  // autoNotesOn: {postEnd: true}. ⚠️ localhost ONLY, localStorage 'sptcal.finalDeliveryTest' = 'off' (the
+  // 'sptcal.mvPdfTest' shape) starts a new calendar with it (and Producer's Cut 1) off: tests/harness/t/lib.js sets it for every leg, so the
+  // reference calendar and every baseline cut from it keep their Notes column; autonotephases clears it to test this.
+  function newCalendarAutoNotesOn(){
+    if(/^(localhost|127\.0\.0\.1)$/.test(location.hostname)){
+      try { if(window.localStorage.getItem('sptcal.finalDeliveryTest') === 'off') return {}; } catch(e){}
+    }
+    return {postEnd: true, [PC_KIND]: true};   // ...and Producer's Cut 1 (owner's R6, 19 Nov 2026)
+  }
   // ⭐ A CUSTOM PHASE'S START AND END (owner, 2 Nov 2026: "Can we also add automatic notes for all custom phases too";
   // AUTO-NOTES-PER-VIEW-PLAN.md step 1, ruling R3: "Off"). Each custom phase adds "<its name> Begins" and "<its name>
   // Ends", dated as the built-ins' are, with the kind words `<custom key>Start` / `<custom key>End` (custom3Start), the
@@ -22162,8 +22467,9 @@ export function initLegacyApp() {
     });
     return AUTO_NOTE_PHASE_EDGES.concat(custom);
   }
-  // Producer's Cut 1 is ticked on the launch calendar, as New ticks it (resetAll); a restore replaces this whole store.
-  let autoNotesOn = {[PC_KIND]: true};
+  // The launch calendar's ticks (Final Delivery, Producer's Cut 1) are set at boot by newCalendarAutoNotesOn(), as New
+  // sets them (resetAll); a restore replaces this whole store.
+  let autoNotesOn = {};
   // Does this calendar show automatic notes of this kind ANYWHERE? The question both stores answer. Since 4 Nov 2026
   // the view is asked as well (autoNoteShownIn below), and this stays its first half.
   function autoNoteKindShown(kind){
@@ -26344,6 +26650,35 @@ export function initLegacyApp() {
     }
     return rows.map(r => stripXmlIllegal(r.map(c => c.trim()).filter(Boolean).join(' '), '\n'));
   }
+  // ⭐ A NEW NOTE STAYS WITH ITS PHASE WEEK (owner, 19 Nov 2026: "New default, notes should stay with their specifc phase
+  // week and not the specific actual week"). The week's own typed lines (not its automatic notes or holidays) become ONE
+  // note linked to the first phase the cell's row draws (wfLinkOptions[0], the left-most phase cell; picker "First in
+  // the list"), with the cell's look (R7(a)), its Day as the note's weekday, and its "Show in month view"; the automatic
+  // lines stay the week's. The note editor's own commit does the same for a typed note (its "changed" branch). Nothing in
+  // a week where no phase runs, or where that phase week already holds a linked note (newNoteLinkKey). Called for a note PASTED into a cell that held none; never on a note already there, so
+  // no saved note changes home. True when it linked.
+  function wfLinkNewNote(wk){
+    const key = newNoteLinkKey(wfLinkOptions(wk));
+    if(!key) return false;
+    const auto = sheetAutoNotesFor(wk), autoSet = new Set(split0(autoNotesText(auto)));
+    const lines = split0(wfOwnNoteText(wk, auto));
+    const typed = lines.filter(l=> !autoSet.has(l));
+    if(!typed.length) return false;
+    const u = userNotes[wk], w = parseDateUTC(wk);
+    const day = (u && typeof u === 'object' && typeof u.date === 'string') ? parseDateUTC(u.date) : null;
+    if(day){
+      typed[typed.length - 1] = stripTypedDate(typed[typed.length - 1], day);
+      if(!typed[typed.length - 1]) typed.pop();
+      if(!typed.length) return false;
+    }
+    const note = Object.assign({}, wfCellLook(wk, []), {text: typed.join('\n')});
+    if(day && w) note.dow = Math.round((day - w) / DAY_MS);
+    if(wfNoteMonthHidden(wk)) note.monthHidden = true;
+    phaseNotes[key] = phaseNoteCopy(note);
+    delete noteColors[wk]; delete noteFontSize[wk]; delete textStyle.note[wk]; delete rowHeightsByWeek[wk];
+    saveNoteEdit(wk, lines.filter(l=> autoSet.has(l)).join('\n'), auto, '');
+    return true;
+  }
   // A travelling note read back from the clipboard's own SPTCal data, which another window (or anything that can
   // write a clipboard) may have written: held to what a saved file may hold (sanitizeSnapshot's rules).
   function wfCleanClipItem(it){
@@ -26385,7 +26720,13 @@ export function initLegacyApp() {
     }
     if(!pairs.length) return false;
     let leftOut = false;
-    wfNoteStep(()=> pairs.forEach(([w, it]) => { if(wfPutNote(w, it, look)) leftOut = true; }));
+    wfNoteStep(()=> pairs.forEach(([w, it]) => {
+      // A cell that held no note of the user's (19 Nov 2026, the owner's picker "Yes, pasted notes too"): what is pasted
+      // there is a NEW note, and stays with the phase week (wfLinkNewNote), as one typed in the editor does.
+      const fresh = !wfCellHasOwnLines(w, sheetAutoNotesFor(w)) && !wfLinkedLinesFor(w).length;
+      if(wfPutNote(w, it, look)) leftOut = true;
+      if(fresh) wfLinkNewNote(w);
+    }));
     wfHighlightWeeks(pairs.map(p => p[0]));
     if(dropped) flashTextSel(dropped === 1 ? '1 line did not fit after the last week' : dropped + ' lines did not fit after the last week');
     else if(leftOut) flashTextSel(WF_KEEP_DAY_MSG);
@@ -26940,7 +27281,7 @@ export function initLegacyApp() {
     const noColor = !!(look && look.noColor);
     q('.hf-color').disabled = noColor;
     q('.hf-swatch:not(.hf-swatch-hl)').classList.toggle('is-disabled', noColor);
-    q('.hf-swatch:not(.hf-swatch-hl)').title = noColor ? 'A phase, episode or Simultaneous Post bar keeps its own text colour' : 'Text color';
+    q('.hf-swatch:not(.hf-swatch-hl)').title = noColor ? 'A phase, episode or Simultaneous Post bar keeps its own text color' : 'Text color';
     // Highlight is ALWAYS in the bar since 11 Nov 2026, greyed (and its picker off) unless the picked text takes a
     // highlight (header and side-box lines). It used to appear only then, which widened the bar and moved the whole
     // toolbar as you clicked around (owner: "I don't like the menu changing as you click around").
@@ -27560,13 +27901,16 @@ export function initLegacyApp() {
     notes.length = took;
     pushUndoSnapshot();
     const list = dayNoteList(iso).slice(), at = list.length;
-    dayNotes[iso] = list.concat(notes);
-    render(currentSchedule);
+    // ⭐ A pasted note is a NEW note, so it stays with the day's first phase (owner, 19 Nov 2026: "do it also for pasted
+    // month notes"; mvLinkPastedNote). Only a day no phase runs on keeps it as the day's own note.
+    const plain = notes.filter(e=> !mvLinkPastedNote(iso, e));
+    if(plain.length) dayNotes[iso] = list.concat(plain);
+    if(plain.length < notes.length) update(); else render(currentSchedule);
     pushUndoSnapshot();
     markDirty();
-    // Excel picks what it pasted, and so does this.
+    // Excel picks what it pasted, and so does this (the day's own notes; a linked one is placed by update()).
     const idx = mvSelIndex();
-    mvSel = new Set(notes.map((_, j)=> 'daynote:' + iso + '#' + (at + j)).filter(k=> idx.has(k)));
+    mvSel = new Set(plain.map((_, j)=> 'daynote:' + iso + '#' + (at + j)).filter(k=> idx.has(k)));
     mvSelActive = [...mvSel].pop() || null;
     if(mvSel.size && styleTarget !== 'month') setStyleTarget('month');
     drawMvSel(); syncStyleBar();
@@ -28032,10 +28376,10 @@ export function initLegacyApp() {
           '</select>' +
           '<button type="button" class="hde-ctl hde-btn hde-b" title="Bold"><b>B</b></button>' +
           '<button type="button" class="hde-ctl hde-btn hde-i" title="Italic"><i>I</i></button>' +
-          '<label class="hde-well" title="Text colour"><span>A</span>' +
-            '<i class="hde-ink-bar"></i><input type="color" class="hde-ink" aria-label="Text colour"></label>' +
+          '<label class="hde-well" title="Text color"><span>A</span>' +
+            '<i class="hde-ink-bar"></i><input type="color" class="hde-ink" aria-label="Text color"></label>' +
           '<label class="hde-well" title="Highlight"><span>A</span>' +
-            '<i class="hde-hl-bar"></i><input type="color" class="hde-hl" aria-label="Highlight colour"></label>' +
+            '<i class="hde-hl-bar"></i><input type="color" class="hde-hl" aria-label="Highlight color"></label>' +
           '<span class="hde-sep"></span>' +
           '<button type="button" class="hde-ctl hde-btn hde-align" data-align="left" title="Align left">⮨</button>' +
           '<button type="button" class="hde-ctl hde-btn hde-align" data-align="center" title="Align centre">≡</button>' +
@@ -29434,6 +29778,43 @@ export function initLegacyApp() {
   // ⚠️ The OLD toggle never called markDirty() on Auto -> Manual -- a header takeover left the file
   // showing "Saved" and could not be undone. Same bug class as the one the notes-reset branch
   // carries a comment about. Fixed by construction here: one exit path, and it always marks.
+  // ⭐ MANUAL -> TEMPLATE PUTS THE AUTO LINES BACK AS VARIABLES (owner, 19 Nov 2026: "by default when you open the
+  // template editor, all the labels of the default auto-header should be the dynamic variables as opposed to plain
+  // text"; picker "Header was on Manual"). Taking the header over (Manual) bakes every auto line into plain text, and
+  // the editor used to open on those words, so "Test Show S2" no longer followed the title. A Manual line still in an
+  // auto line's form goes back to that line's default template; a line the user wrote stays exactly as typed.
+  // "In an auto line's form" is: (1) the text the default template prints NOW, or (2) for the lines that carry a date
+  // or a count, the SHAPE of the auto line (a stale "Principal Photography 6.29.26 / Wrap: …" from before the
+  // shoot moved, a date snapshotted last week, "v2"), because Manual froze them at the moment of the take-over and
+  // they stop matching the calendar on the first edit after it. The title lines (c1, the month title) are matched
+  // exactly only: an older show title there may be a deliberate choice, and the word is the user's.
+  const HDR_AUTO_SHAPES = {
+    left: /^\d{1,2}\.\d{1,2}\.\d{2}$/,
+    l2:   /^v\d+(\.\d+)*$/,
+    c3:   /^Writer's Room Opens: \d{1,2}\.\d{1,2}\.\d{2}$/,
+    r1:   /^(?:\d+-Week Production Span(?: \/ (?:\d+(?:\.\d+)?-Day Shooting Schedule|\d+ Shooting Blocks?))?|\d+(?:\.\d+)?-Day Shooting Schedule|\d+ Shooting Blocks?)$/,
+    r2:   /^Principal Photography \d{1,2}\.\d{1,2}\.\d{2} \/ Wrap: \d{1,2}\.\d{1,2}\.\d{2}$/,
+    r3:   /^\d+ Episodes$/,
+  };
+  const MV_HDR_AUTO_SHAPES = { today: /^\d{1,2}\.\d{1,2}\.\d{2}$/ };
+  function hdrAutoLinesAsTokens(lines, mv){
+    const defs = mv ? DEFAULT_MV_TEMPLATE : DEFAULT_HEADER_TEMPLATE;
+    const shapes = mv ? MV_HDR_AUTO_SHAPES : HDR_AUTO_SHAPES;
+    const ctx = buildHeaderCtx(currentSchedule);
+    const out = Object.assign({}, lines);
+    // An auto line is recognised in ANY slot, its own first: a Writer's Room line moved to the right column takes
+    // {writersRoom.line} there. An empty line stays empty (it may have been cleared on purpose).
+    const autoIds = Object.keys(defs).filter(k=>defs[k]);
+    Object.keys(out).forEach(id=>{
+      const text = String(out[id] == null ? '' : out[id]).trim();
+      if(!text) return;
+      const order = autoIds.indexOf(id) >= 0 ? [id].concat(autoIds.filter(k=>k !== id)) : autoIds;
+      const hit = order.find(k=> text === resolveHeaderTemplate(defs[k], ctx) || (shapes[k] && shapes[k].test(text)));
+      if(hit) out[id] = defs[hit];
+    });
+    return out;
+  }
+
   function setHeaderMode(next){
     // `shown` includes Off (headerModeKey); `from` is the mode underneath it, which is what the five
     // transitions below move between. Off -> the mode underneath only clears the flag, so the lines
@@ -29458,6 +29839,8 @@ export function initLegacyApp() {
         }
         // Manual -> Template keeps the literal strings as they are: text with no tokens is a valid
         // template, so nothing is lost and the user can add tokens to what is already there.
+        // ⭐ Except a line still in an auto line's form, which goes back to its variable (hdrAutoLinesAsTokens).
+        else headerManual = hdrAutoLinesAsTokens(headerManual, false);
         headerMode = 'manual'; headerTemplates = true;
       } else {
         // -> Manual. From Template this is a BAKE: every line becomes the text it currently
@@ -29515,6 +29898,8 @@ export function initLegacyApp() {
           mvHeaderManual = Object.assign({}, DEFAULT_MV_TEMPLATE);
         }
         // Manual -> Template keeps the literal strings: text with no tokens is a valid template.
+        // ⭐ Except a line still in an auto line's form, which goes back to its variable (hdrAutoLinesAsTokens).
+        else mvHeaderManual = hdrAutoLinesAsTokens(mvHeaderManual, true);
         mvHeaderMode = 'manual'; mvHeaderTemplates = true;
       } else {
         // -> Manual. From Template this is a BAKE: each line becomes the text it resolves to now
@@ -29965,7 +30350,7 @@ export function initLegacyApp() {
   async function askResetWaterfallNotes(){
     const n = waterfallNotesToReset(), them = n === 1 ? 'it' : 'them';
     if(!n) return false;
-    if(!(await uiConfirm('Reset ' + plural(n, 'waterfall note', 'waterfall notes') + ' to automatic text, colour and size? '
+    if(!(await uiConfirm('Reset ' + plural(n, 'waterfall note', 'waterfall notes') + ' to automatic text, color and size? '
                          + 'This clears ' + them + ' in the Month view too. Undo brings ' + them + ' back.',
                          { title: 'Reset Waterfall Notes', confirmLabel: 'Reset', danger: true }))) return false;
     resetWaterfallNotes();
@@ -29977,9 +30362,9 @@ export function initLegacyApp() {
     if(m.added || m.restyled){
       const msg = m.added
         ? 'Delete ' + plural(m.added, 'note', 'notes') + ' added in the Month view?'
-          + (m.restyled ? ' The other notes there go back to their automatic colours and places.' : '')
+          + (m.restyled ? ' The other notes there go back to their automatic colors and places.' : '')
           + ' Waterfall notes stay. Undo brings ' + (m.added === 1 && !m.restyled ? 'it' : 'them') + ' back.'
-        : 'Return ' + plural(m.restyled, 'note', 'notes') + ' in the Month view to automatic colours and places? '
+        : 'Return ' + plural(m.restyled, 'note', 'notes') + ' in the Month view to automatic colors and places? '
           + 'Nothing is deleted. Undo brings them back.';
       if(!(await uiConfirm(msg, { title: 'Reset Month Notes', confirmLabel: 'Reset', danger: true }))) return false;
     }
@@ -32981,9 +33366,20 @@ export function initLegacyApp() {
   // (reflectWeeksMetaFriday): watched, because frozen render() rewrites them from many places. Custom phases'
   // cards are in #custom-phase-rows, a sibling, so both are observed.
   // ...and Production's line naming what Show info is missing (reflectProductionMissing, AUD2-031).
-  const metaObserver = new MutationObserver(()=>{ reflectHalfDayTotal(); reflectWeeksMetaFriday(); reflectProductionMissing(); });
-  ['phase-rows', 'custom-phase-rows'].forEach(cid=>
-    metaObserver.observe(document.getElementById(cid), {childList: true, characterData: true, subtree: true}));
+  // ...and the week-count prompt held back until asked for (reflectWeekCountPrompt, owner 19 Nov 2026).
+  const metaObserver = new MutationObserver(()=>{ reflectHalfDayTotal(); reflectWeeksMetaFriday(); reflectProductionMissing(); reflectWeekCountPrompt(); });
+  ['phase-rows', 'custom-phase-rows'].forEach(cid=>{
+    const host = document.getElementById(cid);
+    metaObserver.observe(host, {childList: true, characterData: true, subtree: true});
+    // Enter in any box of a card asks for its prompt; so does a click on its ↳ Start after / ↳ Finish before. ⚠️ AFTER
+    // the button's own handler (registered earlier on #phase-rows, so it runs first): that one redraws synchronously,
+    // and arming before it would read the empty card's old blank line as "something else" and lapse at once.
+    host.addEventListener('keydown', (e)=>{ if(e.key === 'Enter' && !e.isComposing) armWeekCountPrompt(e.target); });
+    host.addEventListener('click', (e)=>{
+      const btn = e.target.closest && e.target.closest('.autostart-btn, .finish-before-btn');
+      if(btn) armWeekCountPrompt(btn);
+    });
+  });
   refreshSimPostUI();
   addDefaultHiatuses();
   PHASES.forEach(p=>{
@@ -33228,7 +33624,36 @@ export function initLegacyApp() {
       markDirty();
       render(currentSchedule);
     });
+    // A holiday's name, renamed in place (renderHolidayVisList's .hv-name-edit). Enter or leaving it commits; Esc puts
+    // the name back. preventDefault on both keys: Enter must not add a line, and the Settings window closes on an
+    // Escape nobody else took (SettingsWindow.jsx's onKeyDown checks defaultPrevented).
+    host.addEventListener('keydown', e=>{
+      const el = e.target.closest && e.target.closest('.hv-name-edit');
+      if(!el) return;
+      if(e.key === 'Enter'){ e.preventDefault(); el.blur(); }
+      else if(e.key === 'Escape'){ e.preventDefault(); el.textContent = el.dataset.name; el.blur(); }
+    });
+    host.addEventListener('focusout', e=>{
+      const el = e.target.closest && e.target.closest('.hv-name-edit');
+      if(!el || hvNameRedrawing || !el.isConnected) return;
+      commitHolidayNameEdit(el);
+    });
   })();
+  // The rename, written the way the month view's holiday editor writes one (writeActiveMvNote's holiday branch): its own
+  // date typed after the name is dropped (the date is added back on every line), and empty or the list's own name means
+  // no rename. One update(), so it is one undo step and every view and export follows.
+  const HOLIDAY_NAME_MAX = 200;
+  function commitHolidayNameEdit(el){
+    const was = el.dataset.name;
+    const orig = holidayOrigName(el.dataset.hid);
+    const date = parseDateUTC(el.dataset.iso);
+    if(orig == null || !date){ el.textContent = was; return; }
+    const typed = stripHolidayDate(String(el.textContent || '').replace(/\s+/g, ' ').trim(), date).slice(0, HOLIDAY_NAME_MAX).trim();
+    const next = (!typed || typed === orig) ? null : typed;
+    if((next || orig) === was){ el.textContent = was; return; }
+    setHolidayName({hid: el.dataset.hid, name: was, origName: orig, date}, next);
+    update();
+  }
   // Add / reset for the user's own holidays.
   (function(){
     const nameEl = document.getElementById('custom-hol-name');
@@ -33474,8 +33899,8 @@ export function initLegacyApp() {
     document.querySelectorAll('.phiatus-name').forEach(el=>{ el.value = ''; });
     phaseHiatusNumbered = {};   // ...and their "Number weeks" (ruling 8); refreshPhaseHiatusUI() below unticks the boxes
     autoNotesOff = {};          // every automatic-note kind back on (ruling 9); the update() after New ticks the boxes
-    autoNotesOn = {[PC_KIND]: true};   // ...except the phase starts and ends, which start off (27 Oct 2026); Producer's
-                                       // Cut 1 starts ON on a new calendar (owner's R6, 19 Nov 2026)
+    autoNotesOn = newCalendarAutoNotesOn();   // ...except the phase starts and ends, which start off (27 Oct 2026), all
+                                              // but Post's Final Delivery (19 Nov 2026) and Producer's Cut 1 (R6)
     producerCutWeeks = PC_DEFAULT_WEEKS;   // ...6 weeks after each unit wraps
     autoNotesView = {};         // ...and every kind in both views or neither, none split (4 Nov 2026)
     document.querySelectorAll('.phase-snap-cb').forEach(cb=>{ cb.checked = true; });
@@ -33806,6 +34231,8 @@ export function initLegacyApp() {
     if(el.closest('.export-pdf-dlg')) return false;
     // ...and so is the Compare window (CompareDialog.jsx): Mantine mints an id for each scenario Chip's checkbox.
     if(el.closest('.compare-dlg')) return false;
+    // ...and Help (src/help/HelpWindow.jsx): its search box and "I only use the Month view" switch are per-machine UI.
+    if(el.closest('.help-dlg')) return false;
     return true;
   }
   // What a saved field holds on a NEW calendar: resetAll()'s values, as explicit constants. applyStateSnapshot()
@@ -34653,7 +35080,9 @@ export function initLegacyApp() {
       const need = scenarioTabs.filter(t => t.id !== currentScenarioId && !t.facts && !t.factsFailed && t.snapshot);
       if(!need.length) return;
       const ae = document.activeElement;
-      const typing = ae && ae !== document.body && ae.matches && ae.matches('input, textarea, select, [contenteditable="true"]');
+      // isContentEditable too: a plaintext-only field (a side box's text, a holiday's name in the Holidays list) does not
+      // match [contenteditable="true"].
+      const typing = ae && ae !== document.body && ((ae.matches && ae.matches('input, textarea, select, [contenteditable="true"]')) || ae.isContentEditable);
       if(activeNoteEditor || activeMvNote || typing){ scheduleScenarioProbe(800); return; }
       clearTimeout(undoPushTimer);
       pushUndoSnapshot();
@@ -36563,6 +36992,116 @@ export function initLegacyApp() {
   function shiftCalendar(weeks, fromIso, opts){
     return asShootDayMove(()=> shiftCalendarDates(weeks, fromIso, opts));
   }
+
+  // ---------- ⭐ THE WRAP FOLLOW: the phases tied to the wrap keep their distance from it ----------
+  // SHIFT-WRAP-FOLLOW-PLAN.md (owner, 20 Nov 2026, rulings R1-R7). A shift moves every phase's START by the same N
+  // working weeks, but Production's wrap is worked out again from its shoot days on the new dates, so it moves N weeks
+  // PLUS OR MINUS whatever those dates change: a union holiday falling into or out of the shoot, a day marked Off now
+  // costing a shoot day, a worked weekend or holiday mark landing on a plain weekday (R2). Every phase after the wrap
+  // moved exactly N, so a week's gap or overlap opened before Post. Now, after the move, every phase tied to the wrap
+  // moves the difference, so it keeps the distance from the wrap it HAD. Not a gap-closer: Build Around closes gaps.
+  //   * TIED TO THE WRAP (read BEFORE the move, wrapFollowBefore): a phase starting after the wrap day (R1), or one
+  //     running alongside the shoot whose last working day is in the wrap week (R3). One that runs on past the wrap
+  //     stays where the shift put it (R7), and so does one ending earlier: it is tied to the shoot's start.
+  //   * ONLY PHASES THE MOVE MOVED, and only when it moved Production: an unticked phase never moves.
+  //   * HOW FAR: the wrap the shoot actually has against the one the shift alone would have given it (`expected`,
+  //     moved by the caller's own mapping), in WORKING weeks over the held breaks the follow move steps over, so a
+  //     locked Christmas break between them does not count.
+  //   * THE FOLLOW MOVE is an ordinary part move of the followers (each one's run as its week window, the owner's T2),
+  //     stepping over held breaks, so a follower's own hiatus, its stores and the notes in its run go with it. Production
+  //     is not in it, so the day marks stay where the first move put them.
+  // ⛔ No switch (R4). Not run by the phase card's ▲ / ▼ or the month drag (one phase each, R4), nor by Build Around
+  // (it builds from the real wrap). A move whose wrap lands where expected changes nothing: most shifts.
+  // The calendar as it stands, for a later wrapFollowAfter. Null when there is no shoot to follow.
+  function wrapFollowBefore(){
+    const sch = wholeCalendar(currentSchedule);
+    const info = sch && sch.productionInfo;
+    if(!info || !info.lastShootDay) return null;
+    const wrap = info.lastShootDay;
+    const wrapWeek = mondayOf(wrap).getTime();
+    const tied = [];
+    ((sch && sch.segments) || []).forEach(s=>{
+      if(!s || !s.key || s.key === 'production' || duIsDerived(s) || s.prep) return;
+      const el = document.getElementById('start-' + s.key);
+      if(!el || !el.value || !s.start) return;
+      const last = phaseLastWorkday(s);
+      if(s.start > wrap || (last && mondayOf(last).getTime() === wrapWeek)) tied.push(s.key);
+    });
+    return {wrap, tied, starts: phaseStartsNow(), counts: wrapCauseCounts(info)};
+  }
+  // What can move the wrap on the new dates (R2), as the shoot's own walk counted it.
+  function wrapCauseCounts(info){
+    return {
+      hols: (info.holidaysHit || []).map(h=> h.name),
+      offs: (info.offsHit || []).length,
+      worked: (info.addedDays || []).length + (info.holidaysWorked || []).length
+    };
+  }
+  // After the caller's move(s): move the tied phases the move moved by the wrap's difference. `expectedOf(date)` is the
+  // date the caller's move alone would give the old wrap. Returns null (nothing to do) or {weeks, keys, wrap, cause}.
+  function wrapFollowAfter(before, expectedOf){
+    if(!before || !before.tied.length) return null;
+    const startsNow = phaseStartsNow();
+    if((before.starts.production || '') === (startsNow.production || '')) return null;   // Production did not move
+    const info = currentSchedule && currentSchedule.productionInfo;
+    if(!info || !info.lastShootDay) return null;
+    const keys = before.tied.filter(k=> startsNow[k] && startsNow[k] !== before.starts[k]);
+    if(!keys.length) return null;
+    const runs = {};
+    ((wholeCalendar(currentSchedule) || {}).segments || []).forEach(s=>{
+      if(s && s.key && keys.indexOf(s.key) !== -1 && s.start) runs[s.key] = {from: isoOf(mondayOf(s.start)), to: isoOf(mondayOf(phaseLastWorkday(s) || s.start))};
+    });
+    const part = {phases: keys, windows: keys.filter(k=> runs[k]).map(k=> runs[k])};
+    const held = shiftHeldWeeks(part);
+    const extra = workingWeeksBetween(expectedOf(before.wrap), info.lastShootDay, held);
+    if(!extra || Math.abs(extra) > MAX_SHIFT_WEEKS) return null;
+    const cause = wrapCauseText(before.counts, wrapCauseCounts(info), extra);
+    colKeepQuiet++;   // a followed phase remembers no column: the user moved the calendar, not this phase (AUD2-057)
+    try { shiftCalendar(extra, null, {part, stepHeld: true, keepView: true}); }
+    finally { colKeepQuiet--; }
+    return {weeks: extra, keys, wrap: productionWrapText(), cause};
+  }
+  // "Thanksgiving falls in the shoot now", "Good Friday no longer falls in the shoot", "2 more Off days fall on shoot
+  // days", ... joined; or, with nothing the walk counted to point at, the shoot's own change.
+  function wrapCauseText(b, a, extra){
+    const bits = [];
+    const list = ns => ns.length <= 1 ? ns.join('') : ns.slice(0, -1).join(', ') + ' and ' + ns[ns.length - 1];
+    const gained = a.hols.filter(n=> b.hols.indexOf(n) === -1), lost = b.hols.filter(n=> a.hols.indexOf(n) === -1);
+    if(gained.length) bits.push(list(gained) + (gained.length === 1 ? ' falls' : ' fall') + ' in the shoot now');
+    if(lost.length) bits.push(list(lost) + ' no longer ' + (lost.length === 1 ? 'falls' : 'fall') + ' in the shoot');
+    const offs = a.offs - b.offs;
+    if(offs) bits.push(Math.abs(offs) + (offs > 0 ? ' more' : ' fewer') + (Math.abs(offs) === 1 ? ' Off day costs' : ' Off days cost') + ' a shoot day');
+    const worked = a.worked - b.worked;
+    if(worked) bits.push(Math.abs(worked) + (worked > 0 ? ' more' : ' fewer') + ' worked ' + (Math.abs(worked) === 1 ? 'day adds' : 'days add') + ' a shoot day');
+    if(!bits.length) bits.push('the shoot takes ' + (extra > 0 ? 'longer' : 'less time') + ' on its new dates');
+    return bits.join('; ');
+  }
+  // The sentence for the Shift line: "Post and Localization were also pushed 1 wk to keep their distance from the wrap."
+  function wrapFollowText(f){
+    if(!f) return '';
+    const names = f.keys.map(rippleName);
+    const list = names.length <= 1 ? names.join('') : names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1];
+    return list + (names.length === 1 ? ' was' : ' were') + ' also ' + (f.weeks > 0 ? 'pushed ' : 'pulled ') + rippleWks(Math.abs(f.weeks))
+      + ' to keep ' + (names.length === 1 ? 'its' : 'their') + ' distance from the wrap.';
+  }
+  // The toolbar arrows' few words: "Post & 1 more pushed 1 wk".
+  function wrapFollowShort(f){
+    if(!f) return '';
+    const n = f.keys.length;
+    return rippleName(f.keys[0]) + (n > 1 ? ' & ' + (n - 1) + ' more' : '') + (f.weeks > 0 ? ' pushed ' : ' pulled ') + rippleWks(Math.abs(f.weeks));
+  }
+  // The Shift tools' wrapper: run `move` (one or more shiftCalendar calls, `weeks` working weeks in all over the held
+  // weeks `held`, the obstacles the move steps over) and follow the wrap. The result is `move`'s, with `wrapFollow`.
+  // `weeks` may be a function, read after `move`: To a date's "ends by" search (R6) adds weeks as it goes.
+  function shiftWithWrapFollow(weeks, held, move){
+    const before = wrapFollowBefore();
+    const res = move();
+    if(!res) return res;
+    const n = typeof weeks === 'function' ? weeks() : weeks;
+    const f = wrapFollowAfter(before, d=> stepOverHeld(n, held)(d));
+    if(f){ res.wrapFollow = f; res.productionWrap = f.wrap; }
+    return res;
+  }
   //   except   -- the hiatus ripple's (HIATUS-RIPPLE-PLAN.md §3.3): the hiatus being edited, {kind:'all', row} or
   //               {kind:'phase', key}. It is held where the user put it, as a locked row is: without this, the edited
   //               hiatus, which starts exactly on the cutoff, would be moved by its own ripple. For a phase's own hiatus
@@ -37179,14 +37718,19 @@ export function initLegacyApp() {
     return bits;
   }
   // The line under the edited hiatus, in the owner's Pushed / Pulled wording (never + or -).
-  function rippleReadout(moves, results, marks){
+  function rippleReadout(moves, results, marks, follow){
     const groups = {};
     moves.forEach(m=>{ (groups[m.weeks] = groups[m.weeks] || []).push(rippleName(m.key)); });
     const ks = Object.keys(groups).map(Number).sort((a, b)=> b - a);
     const bits = ks.map(k=> (k > 0 ? 'Pushed ' : 'Pulled ') + rippleWks(Math.abs(k)) + ': ' + groups[k].join(', '));
     // No phase starts after it: say so, since its later notes and unlocked hiatuses still moved.
     if(!bits.length) bits.push('No phase starts after it to push');
-    if(moves.some(m=> m.key === 'production')){ const w = productionWrapText(); if(w) bits.push('Wrap ' + w); }
+    if(moves.some(m=> m.key === 'production')){
+      const w = productionWrapText();
+      // The wrap follow (SHIFT-WRAP-FOLLOW-PLAN.md R5): the shoot landed on dates that changed its length, and the
+      // phases tied to the wrap went the difference further; the groups above already show their weeks.
+      if(w) bits.push('Wrap ' + w + (follow ? ' (' + follow.cause + ')' : ''));
+    }
     // ⚠️ No "N locked hiatuses held" (Shift All's readout has it): New's four winter breaks are locked and after almost
     // every cutoff, so it would show on every push and say nothing about this one.
     const last = results[results.length - 1];
@@ -37225,6 +37769,11 @@ export function initLegacyApp() {
     const pausesWas = pausesShoot ? rippleShootPauses(h, before) : null;
     const results = [];
     takeShootDayMoveNote();   // a stale note from an earlier move must not be read as this one's
+    // The wrap follow (SHIFT-WRAP-FOLLOW-PLAN.md §4b, owner's R5): the calendar before the steps, and the wrap the steps
+    // alone would give the shoot, worked out step by step exactly as shiftCalendarDates moves a date (its range, its
+    // obstacles: every held band but the edited one).
+    const wrapBefore = wrapFollowBefore();
+    let wrapExpected = wrapBefore ? wrapBefore.wrap : null, wrapFollow = null;
     // A pushed phase remembers no column (colKeepQuiet): the user edited a break, not the phase (audit AUD2-057).
     colKeepQuiet++;
     let prodMoved = false;
@@ -37236,6 +37785,10 @@ export function initLegacyApp() {
           steps.forEach(st=>{
             // ⭐ stepHeld (HIATUS-RIPPLE-PLAN.md §12, owner 6 Nov 2026, "Build it"): count only working weeks past a locked
             // break, as Shift does, so a phase pushed across one moves the break's length further and every gap holds.
+            if(wrapExpected){
+              const sc = shiftScope(isoOf(st.from), null);
+              if(sc.inRange(isoOf(wrapExpected))) wrapExpected = stepOverHeld(st.weeks, hiatusFatesFor(sc.inRange, h).obstacles)(wrapExpected);
+            }
             const r = shiftCalendarDates(st.weeks, isoOf(st.from), {except: h, keepView: true, stepHeld: true});
             if(r) results.push(r);
           });
@@ -37248,6 +37801,9 @@ export function initLegacyApp() {
       if(!prodMoved){ dayOverrides = marksWas; takeShootDayMoveNote(); }
       // shiftCalendarDates ran update() inside the bracket, before the day marks were re-derived from their pins.
       update();
+      // Only when the ripple moved Production (R5): a break inside the shoot changes its length itself, which is what
+      // the push already answers. wrapFollowAfter makes its own part move (marks bound, Production not in it).
+      if(prodMoved && wrapExpected){ const ex = wrapExpected; wrapFollow = wrapFollowAfter(wrapBefore, ()=> ex); }
     } finally { colKeepQuiet--; }
     const startsNow = phaseStartsNow(), moves = [];
     Object.keys(startsNow).forEach(k=>{
@@ -37267,7 +37823,7 @@ export function initLegacyApp() {
     }
     const changed = undoStateJSON() !== editJSON;
     // A mark the edit put under a hiatus is said even when nothing else moved (a break with nothing after it to push).
-    const text = (changed || (marks && marks.landed.length)) ? rippleReadout(moves, results, marks) : '';
+    const text = (changed || (marks && marks.landed.length)) ? rippleReadout(moves, results, marks, wrapFollow) : '';
     if(text) showRippleNote(h, text);
     if(changed && !opts.noUndo) bankRippleWithEdit(editJSON);
     return {changed, moves, text};
@@ -38526,7 +39082,8 @@ export function initLegacyApp() {
     let needsWrite = false;
     if(entry){
       // A new window has no gesture, so it can only ASK whether it may write; Save asks the user (one click).
-      try { needsWrite = (await entry.handle.queryPermission({ mode: 'readwrite' })) !== 'granted'; }
+      // No answer from Chrome (fileAnswerOrGiveUp) counts as no write access: Save then asks for it.
+      try { needsWrite = (await fileAnswerOrGiveUp(entry.handle.queryPermission({ mode: 'readwrite' }))) !== 'granted'; }
       catch(e){ needsWrite = true; }
     }
     return { key: x.key, b, entry, needsWrite };
@@ -38539,6 +39096,10 @@ export function initLegacyApp() {
     refreshKeptBackups();   // the file menu's "Unsaved work", whatever happens below
     const x = kept[0];
     const p = await prepareBackup(x);
+    // ⭐ WHAT'S NEW GOES FIRST (owner, 19 Nov 2026: *"the what's new dialogue should come before the "recover unsaved
+    // work" dialogue"*). Resolves at once when this launch has no What's New to show (WhatsNewDialog.jsx), else when
+    // it is closed. Before the file-launch check below, so a file double-clicked meanwhile still outranks the question.
+    await chrome.whatsNewDone();
     // The app was started by a double-clicked .sptcal: the user asked for THAT calendar, so it is not
     // buried under this question. It loads first, and offerBackupAfterLaunch() then asks about its own
     // unsaved work, or names another file's in a strip (AUD2-076). Checked HERE, after the IndexedDB
@@ -39140,6 +39701,31 @@ export function initLegacyApp() {
   // <script id="saved-state"> JSON, inject it into the live document, and replay it.
   // opts.launched: the handle came from the OS (a double-clicked .sptcal, via launchQueue) rather
   // than from a click in this window. See openLaunchedFiles().
+  // ⭐ WHEN CHROME DOESN'T ANSWER (owner, 2 Dec 2026: "add the dialogue when chrome doesnt respond", "do it in 5
+  // seconds"). Seen on the owner's Mac in the installed app: Chrome's file access had wedged, so queryPermission() and
+  // getFile() on every stored file link never settled, with neither an answer nor an error. A click on a recent calendar
+  // (the start cards, the File menu) then did nothing at all, for ever, and said nothing. Quitting Chrome cleared it.
+  // So each call Chrome answers BY ITSELF gets FILE_ANSWER_MS; past it the user is told what happened and what fixes it,
+  // and a late answer is ignored (the click is long over, and loading then would replace the screen out of nowhere).
+  // ⛔ Never requestPermission(): that one waits for the PERSON to answer Chrome's own prompt, which may take any time.
+  const FILE_ANSWER_MS = 5000;
+  const FILE_NO_ANSWER = { noAnswer: true };
+  function fileAnswerOrGiveUp(promise){
+    let timer;
+    const giveUp = new Promise(res => { timer = setTimeout(() => res(FILE_NO_ANSWER), FILE_ANSWER_MS); });
+    promise.catch(() => {});   // a refusal that arrives after we gave up is not an unhandled rejection
+    return Promise.race([promise, giveUp]).finally(() => clearTimeout(timer));
+  }
+  function sayChromeDidNotAnswer(name){
+    // Keys in words, as COPY-12 asks per platform: the owner did not know the ⌥ glyph, so no glyphs here.
+    const fix = platformIsMac()
+      ? 'Quit Chrome completely (press Command + Q), then reopen SPTCal and try again.'
+      : 'Close every Chrome window, then reopen SPTCal and try again.';
+    uiAlert('Chrome didn’t respond when SPTCal asked to load “' + name + '”. This happens now and then, and restarting Chrome fixes it.\n\n' + fix,
+      { title: 'Chrome didn’t respond' });
+    return false;
+  }
+
   async function openRecentFile(entry, opts){
     if(!entry || !entry.handle) return;
     const launched = !!(opts && opts.launched);
@@ -39149,7 +39735,8 @@ export function initLegacyApp() {
     // Write access is checked once the file has loaded (needsWrite below); the first Save asks.
     if(!launched){
       try {
-        const q = await entry.handle.queryPermission({ mode: 'readwrite' });
+        const q = await fileAnswerOrGiveUp(entry.handle.queryPermission({ mode: 'readwrite' }));
+        if(q === FILE_NO_ANSWER) return sayChromeDidNotAnswer(entry.name);
         if(q !== 'granted'){
           const p = await entry.handle.requestPermission({ mode: 'readwrite' });
           if(p !== 'granted'){ uiAlert('Permission to load that file was declined.'); return; }
@@ -39159,8 +39746,10 @@ export function initLegacyApp() {
 
     let text, stamp = null;
     try {
-      const file = await entry.handle.getFile();
-      text = await file.text();
+      const file = await fileAnswerOrGiveUp(entry.handle.getFile());
+      if(file === FILE_NO_ANSWER) return sayChromeDidNotAnswer(entry.name);
+      text = await fileAnswerOrGiveUp(file.text());
+      if(text === FILE_NO_ANSWER) return sayChromeDidNotAnswer(entry.name);
       // The file as we READ it is the baseline a later Save compares against (audit M-6).
       stamp = { lastModified: file.lastModified, size: file.size };
     }
@@ -39171,7 +39760,8 @@ export function initLegacyApp() {
     // rather than assume. Asked HERE, before the restore below, because that block must not await.
     let needsWrite = false;
     if(launched){
-      try { needsWrite = (await entry.handle.queryPermission({ mode: 'readwrite' })) !== 'granted'; }
+      // No answer from Chrome (fileAnswerOrGiveUp) counts as no write access: Save then asks for it.
+      try { needsWrite = (await fileAnswerOrGiveUp(entry.handle.queryPermission({ mode: 'readwrite' }))) !== 'granted'; }
       catch(e){ needsWrite = true; }
     }
 
@@ -39532,7 +40122,8 @@ export function initLegacyApp() {
     function runShift(weeks){
       pushUndoSnapshot();          // close off whatever came before, so this click stands alone
       // The step-over (stepOverHeld): a phase next to a held break crosses it, so "1 wk" can move it 3.
-      const res = shiftCalendar(weeks, null, {stepHeld: true});
+      // The wrap follow (SHIFT-WRAP-FOLLOW-PLAN.md): the phases tied to the wrap keep their distance from it.
+      const res = shiftWithWrapFollow(weeks, shiftHeldWeeks(null), ()=> shiftCalendar(weeks, null, {stepHeld: true}));
       pushUndoSnapshot();          // ...and bank the shift itself immediately
       if(!res || !readout) return;
       // Say what happened. The wrap date is worth showing because holidays don't move with the
@@ -39544,6 +40135,7 @@ export function initLegacyApp() {
       const st = (res.stepped || []).map(x => rippleName(x.key) + (x.weeks > 0 ? ' pushed ' : ' pulled ') + rippleWks(Math.abs(x.weeks)));
       readout.textContent = n + (n === 1 ? ' wk ' : ' wks ') + dir + (st.length ? ' · ' + st.join(' · ') : '')
         + (res.productionWrap ? ' · wrap ' + res.productionWrap : '')
+        + (res.wrapFollow ? ' · ' + wrapFollowShort(res.wrapFollow) : '')
         + (ov ? ' · ' + ov : '');
       // The readout anchors under the button that acted (owner, round 6): CSS reads this.
       group.dataset.shiftDir = dir;
@@ -39655,7 +40247,9 @@ export function initLegacyApp() {
       if(res.lockedHiatuses) out += ' ' + res.lockedHiatuses + ' locked hiatus' + (res.lockedHiatuses === 1 ? '' : 'es') + ' held.';
       out += heldLeftText(res, before);
       out += steppedText(res);
-      if(res.productionWrap) out += ' Wrap ' + res.productionWrap + '.';
+      // With a wrap follow, the wrap says why it moved, and the phases that followed it are named.
+      if(res.wrapFollow) out += ' Wrap ' + res.productionWrap + ': ' + res.wrapFollow.cause + '. ' + wrapFollowText(res.wrapFollow);
+      else if(res.productionWrap) out += ' Wrap ' + res.productionWrap + '.';
       if(tail) out += tail;
       // A whole-calendar move into other years whose year blocks changed shape: the year-keyed stores stayed (AUD2-052).
       if(res.yearKeysStayed){
@@ -40438,10 +41032,10 @@ export function initLegacyApp() {
       // move, the unticked phases a carried hiatus changed (AUD2-069).
       const runsBefore = phaseRunsNow();
       // Every phase ticked: the old Shift All form -- the same call, the same result line.
-      if(!plan.part) return say(describeShift(asOneUndoStep(()=> shiftCalendar(sign * n, null, {stepHeld: true})), '', runsBefore));
+      if(!plan.part) return say(describeShift(asOneUndoStep(()=> shiftWithWrapFollow(sign * n, shiftHeldWeeks(null), ()=> shiftCalendar(sign * n, null, {stepHeld: true}))), '', runsBefore));
       // The bottom of the list from one phase is the old Shift From; the top down to one its mirror; any other set
       // the user's own.
-      const res = asOneUndoStep(()=> shiftCalendar(sign * n, null, {part: plan.part, stepHeld: true}));
+      const res = asOneUndoStep(()=> shiftWithWrapFollow(sign * n, shiftHeldWeeks(plan.part), ()=> shiftCalendar(sign * n, null, {part: plan.part, stepHeld: true})));
       if(!res) return say('Nothing to shift.', true);
       say(describeShift(res, moveTail(res, plan, runsBefore), runsBefore));
     }
@@ -40489,7 +41083,31 @@ export function initLegacyApp() {
       if(!plan) return say(label + ' has no start date to move.', true);
       anchorDateTyped = null;   // Go used it: the box follows the calendar again, as it always did after a run (AUD2-049)
       const runsBefore = phaseRunsNow();   // every move: the held breaks it leaves behind are named (AUD2-051)
-      const res = asOneUndoStep(()=> part ? shiftCalendar(delta, null, {part, stepHeld: true}) : shiftCalendar(delta, null, {stepHeld: true}));
+      const one = d=> part ? shiftCalendar(d, null, {part, stepHeld: true}) : shiftCalendar(d, null, {stepHeld: true});
+      // ⭐ PRODUCTION ENDS BY A DATE, AND LANDS ON OR BEFORE IT (SHIFT-WRAP-FOLLOW-PLAN.md §4a, owner's R6, 20 Nov 2026).
+      // `delta` is measured from the wrap as it is now, but on its new dates the shoot can grow over a holiday or an Off
+      // day and wrap past the date. So, as Build Around searches Production rather than inverting it: while the wrap is
+      // past the date, move the same set one more working week earlier and read the wrap again. A pull that does not
+      // bring the wrap earlier is put back and the search stops (a date the shoot cannot meet keeps the warning below).
+      let pulled = 0, pullCause = '';
+      const prodEndsBy = key === 'production' && edge === 'end';
+      const causeWas = prodEndsBy && currentSchedule && currentSchedule.productionInfo ? wrapCauseCounts(currentSchedule.productionInfo) : null;
+      const res = asOneUndoStep(()=> shiftWithWrapFollow(()=> delta + pulled, held, ()=>{
+        const r = one(delta);
+        if(!r || !prodEndsBy) return r;
+        let wrapNow = landmarkDate(key, edge);
+        if(wrapNow && wrapNow > target && causeWas){
+          pullCause = wrapCauseText(causeWas, wrapCauseCounts(currentSchedule.productionInfo), 1);
+        }
+        for(let i = 0; i < 4 && wrapNow && wrapNow > target; i++){
+          if(!one(-1)) break;
+          const w = landmarkDate(key, edge);
+          if(!w || w >= wrapNow){ one(1); break; }
+          pulled--; wrapNow = w;
+        }
+        if(pulled) r.weeks = delta + pulled;
+        return r;
+      }));
       // Report where the landmark actually landed rather than the date asked for: whole-week steps
       // land short of a deadline, and because holidays don't travel with the plan a shifted shoot
       // can even grow over one it now overlaps and finish past the date.
@@ -40497,6 +41115,9 @@ export function initLegacyApp() {
       const overshot = !!(landed && edge === 'end' && landed > target);
       const out = describeShift(res, (landed ? ' ' + label + (edge === 'end' ? ' ends ' : ' starts ') + fmtShort(landed) + '.' : '')
         + (inHeld && landed ? ' Your date is inside a held hiatus, so it starts the week after it.' : '')
+        // The cause is said once: with a wrap follow the Wrap sentence has already given it.
+        + (pulled && !overshot ? ' Production starts ' + rippleWks(-pulled) + ' earlier than the shift alone would put it'
+            + (pullCause && !res.wrapFollow ? ': ' + pullCause : ', so it still ends by your date') + '.' : '')
         + (overshot ? ' Still past your date — the shoot grew over a holiday it now overlaps.' : '')
         + moveTail(res, plan, runsBefore), runsBefore);
       say(out, overshot);
@@ -41250,24 +41871,8 @@ export function initLegacyApp() {
     }));
   })();
 
-  // Help modal
-  (function(){
-    const overlay = document.getElementById('help-overlay');
-    // ⭐ HELP NAMES THE KEYS FOR THIS COMPUTER (audit 2026-11, WIN-3). index.html writes them as a Mac's (⌘S) with the
-    // key's spec beside it (data-keys="Mod+S"), and marks the few sentences true on one platform only (data-os). This
-    // rewrites them once, from the specs: Ctrl+S on Windows and Linux, ⌘S on a Mac. See src/chrome/keys.js.
-    localizeKeys(document.getElementById('help-body'));
-    // ⭐ A double-clicked ? leaves Help open (audit AUD2-061, 14 Nov 2026), as the app's Mantine windows do
-    // (src/chrome/modalGuard.js, the same 500 ms): the overlay covers the ? button the moment Help opens, so the
-    // double-click's second press landed on it and its click-away closed Help inside the same gesture.
-    let openedAt = 0;
-    const openHelp = ()=>{ if(!overlay.classList.contains('open')) openedAt = performance.now(); overlay.classList.add('open'); };
-    const closeHelp = ()=>{ overlay.classList.remove('open'); };
-    document.getElementById('help-fab').addEventListener('click', openHelp);
-    document.getElementById('help-close').addEventListener('click', closeHelp);
-    overlay.addEventListener('click', e=>{ if(e.target === overlay && performance.now() - openedAt >= 500) closeHelp(); });
-    document.addEventListener('keydown', e=>{ if(e.key==='Escape' && overlay.classList.contains('open')) closeHelp(); });
-  })();
+  // Help is src/help/HelpWindow.jsx (21 Nov 2026): it opens itself from #help-fab and names the keys for this
+  // computer through keys.js, so the one-page Guide's wiring that sat here (#help-overlay, localizeKeys) is gone.
 
   // ⭐ THE EXCEL LIBRARY IS LOADED AGAIN WHEN AN EXPORT NEEDS IT (November 2026 audit, item 3.11: AUD2-064; the owner's
   // decision D7 (a), 13 Nov 2026: SPTCal stays an online app, and says so). ExcelJS is the one script the app loads from
@@ -42637,10 +43242,11 @@ export function initLegacyApp() {
                                               rowPx: sheetRowPx(schedule, r) }, hts && hts.bold ? { bold: true } : {}));
           cellFill(bx + dw, ry, bandW, rh, hCol);    // SM1
           page.clipPush(bx + dw, ry, bandW, rh);
-          if(hts) drawStyled(fit.wrap ? wrapLines(hTxt, av, 11*fit.scale, hts.bold) : String(hTxt).split('\n'),
+          // ⛔ FROZEN EDIT EL1 (owner, 21 Nov 2026): a wrapped band the row cannot hold ends in "…" (wfPdfEllipsize).
+          if(hts) drawStyled(fit.wrap ? wfPdfEllipsize(wrapLines(hTxt, av, 11*fit.scale, hts.bold), av, 11*fit.scale, hts.bold, rh, S(11*fit.scale)) : String(hTxt).split('\n'),
                              bx + dw, bandW, ry, rh, S(11*fit.scale), textColorFor(hCol), hts, false, fit.wrap);
-          else if(fit.wrap) drawWrapped(wrapLines(hTxt, av, 11*fit.scale), bx + dw + bandW/2, ry, S(11*fit.scale),
-                                   textColorFor(hCol), 'F1', reg);
+          else if(fit.wrap) drawWrapped(wfPdfEllipsize(wrapLines(hTxt, av, 11*fit.scale), av, 11*fit.scale, false, rh, S(11*fit.scale)),
+                                   bx + dw + bandW/2, ry, S(11*fit.scale), textColorFor(hCol), 'F1', reg);
           else drawLines(hTxt, bx + dw + bandW/2, ry, rh, S(11*fit.scale),
                     textColorFor(hCol), 'F1', reg, bandW);
           page.clipPop();
@@ -42695,11 +43301,13 @@ export function initLegacyApp() {
             page.clipPush(cx, ry, cw, rh);
             if(cts){
               const wrapped = cell.kind === 'phaseHiatus' && fit.wrap;
-              drawStyled(wrapped ? wrapLines(cell.label||'', av, 11*fit.scale, cts.bold) : String(cell.label||'').split('\n'),
+              // ⛔ FROZEN EDIT EL1 (owner, 21 Nov 2026): a wrapped per-phase band the row cannot hold ends in "…".
+              drawStyled(wrapped ? wfPdfEllipsize(wrapLines(cell.label||'', av, 11*fit.scale, cts.bold), av, 11*fit.scale, cts.bold, rh, S(11*fit.scale)) : String(cell.label||'').split('\n'),
                          cx, cw, ry, rh, S(11*fit.scale), ink, cts, false, wrapped);
             }
             else if(cell.kind === 'phaseHiatus' && fit.wrap)
-              drawWrapped(wrapLines(cell.label||'', av, 11*fit.scale), cx + cw/2, ry, S(11*fit.scale), ink, 'F1', reg);
+              drawWrapped(wfPdfEllipsize(wrapLines(cell.label||'', av, 11*fit.scale), av, 11*fit.scale, false, rh, S(11*fit.scale)),
+                          cx + cw/2, ry, S(11*fit.scale), ink, 'F1', reg);
             else drawLines(cell.label||'', cx + cw/2, ry, rh, S(11*fit.scale), ink, 'F1', reg, cw);
             page.clipPop();
           }
@@ -42724,9 +43332,10 @@ export function initLegacyApp() {
           // pdfRgb would read #FFFFFF00 as yellow. Its text is drawn as any note's. Every other colour is unchanged.
           if(!isMvNoFill(nCol)) cellFill(nx, ry, nw, rh, nCol);   // SM1
           page.clipPush(nx, ry, nw, rh);
-          if(nts) drawStyled(fit.wrap ? wrapLines(nTxt, colWidthsFor[bi].notes, 11*fit.scale, nts.bold) : String(nTxt).split('\n'),
+          // ⛔ FROZEN EDIT EL1 (owner, 21 Nov 2026): a wrapped note the row cannot hold ends in "…" (wfPdfEllipsize).
+          if(nts) drawStyled(fit.wrap ? wfPdfEllipsize(wrapLines(nTxt, colWidthsFor[bi].notes, 11*fit.scale, nts.bold), colWidthsFor[bi].notes, 11*fit.scale, nts.bold, rh, S(11*fit.scale)) : String(nTxt).split('\n'),
                              nx, nw, ry, rh, S(11*fit.scale), textColorFor(nCol), nts, false, fit.wrap);
-          else if(fit.wrap) drawWrapped(wrapLines(nTxt, colWidthsFor[bi].notes, 11*fit.scale), nx + nw/2, ry,
+          else if(fit.wrap) drawWrapped(wfPdfEllipsize(wrapLines(nTxt, colWidthsFor[bi].notes, 11*fit.scale), colWidthsFor[bi].notes, 11*fit.scale, false, rh, S(11*fit.scale)), nx + nw/2, ry,
                                    S(11*fit.scale), textColorFor(nCol), 'F1', reg);
           else drawLines(nTxt, nx + nw/2, ry, rh, S(11*fit.scale), textColorFor(nCol), 'F1', reg, nw);
           page.clipPop();
@@ -43785,7 +44394,7 @@ export function initLegacyApp() {
     if(m){ const n = parseInt(m[1], 16); return [(n >> 16 & 255) / 255, (n >> 8 & 255) / 255, (n & 255) / 255]; }
     m = /^#([0-9a-f])([0-9a-f])([0-9a-f])$/i.exec(s);
     if(m) return [m[1], m[2], m[3]].map(function(h){ return parseInt(h + h, 16) / 255; });
-    throw new Error('Month PDF: a colour of "' + s + '".');
+    throw new Error('Month PDF: a color of "' + s + '".');
   }
   // No fill (MV_NOTE_NOFILL, MONTH-NOTES-PLAN.md §2): the one eight-digit colour the renderer can write, a
   // zero-alpha white. mvlRgb still throws on it, so a caller that forgot to ask cannot paint it white.
@@ -45177,6 +45786,24 @@ export function initLegacyApp() {
     phaseNotes[key] = phaseNoteCopy(v);
     return true;
   }
+  // ⭐ A NOTE PASTED INTO THE MONTH VIEW STAYS WITH ITS PHASE WEEK (owner, 19 Nov 2026: "do it also for pasted month
+  // notes", after the new default for the editors and the waterfall's paste). The day note `e` ({text, color, fmt, place})
+  // becomes a note linked to the first phase the month editor's Stays with offers that day (mvLinkOptions[0]: the
+  // waterfall row's left-most phase; on a shoot day Production's shoot day), exactly as a "+" saved with the row left on
+  // it: that weekday (dow), hidden from the waterfall (a month note starts with "Show in waterfall" off), its colour, and
+  // its text style and place carried by its text (carryDayNoteLook). False (nothing written) on a day no phase runs on,
+  // or where that link already holds a note (newNoteLinkKey: it would join it), and the note stays the day's own. ⌘V (mvNotesPaste) and
+  // the Paste notes… box (addPastedNotes) call it; a note dragged to another day does not (it is a note already).
+  function mvLinkPastedNote(iso, e){
+    const key = newNoteLinkKey(mvLinkOptions(iso));
+    const lines = split0(e && e.text);
+    if(!key || !lines.length) return false;
+    const fields = {dow: mvDow(iso), sheetHidden: true};
+    if(e.color && e.color.toUpperCase() !== MILESTONE_COLOR.toUpperCase()) fields.color = e.color;   // No fill included
+    if(!addPhaseNote(key, lines, fields)) return false;
+    carryDayNoteLook(e, lines);
+    return true;
+  }
   // One line (`index`, as stored) taken out of the linked note at `key`: the note loses it, and goes when it has none
   // left. Returns the note as it was (its fields, for the line to carry), or null.
   function takePhaseNoteLine(key, index){
@@ -45327,6 +45954,8 @@ export function initLegacyApp() {
         if(pendingColor.toUpperCase() === base.toUpperCase()) delete holidayColors[h.hid];
         else holidayColors[h.hid] = pendingColor;
       }
+      // Its Hide Holiday button: out of the month view only (setHolidayView's store; the commit draws).
+      if(activeMvNote.hideHoliday){ holidayView[h.hid] = Object.assign({}, holidayView[h.hid], {month: false}); activeMvNote.renamed = true; }
       return true;
     }
     if(kind === 'auto'){
@@ -45827,15 +46456,24 @@ export function initLegacyApp() {
     // The select has NO id: collectFieldValues() sweeps select[id], and this is the note's, never a calendar field.
     const linkOpts = (isWf || isLinked || kind === 'day') ? mvLinkOptions(dayIso) : [];
     const linkSel0 = isLinked ? linkedInfo.key : '';
+    // ⭐ A NEW month note stays with its phase week by default (owner, 19 Nov 2026, the waterfall editor's rule; picker
+    // "Yes, both editors"): a note added with a day's "+" starts on the FIRST phase the row offers (Production's shoot day
+    // on a day it shoots), not "This day". `linkSel0` stays '' (what the day holds), so saving with the row left alone
+    // links it (commitMvNoteEditor's choice !== sel0 branch), as picking that phase did. A note already on the day, and a
+    // waterfall line, open on what they are, so no saved note changes home.
+    const linkInit = (kind === 'day' && !isWf && !isLinked && editIdx === null && newNoteLinkKey(linkOpts)) || linkSel0;
     if(isLinked && !linkOpts.some(o=> o.value === linkSel0)){
       linkOpts.push({value: linkSel0, phase: phaseNoteKeyParts(linkSel0).phase,
                      label: phaseNoteHomeLabel(linkSel0) + (linkedInfo.e.parked ? ' (waits on its last week)' : '')});
     }
     const dayD = parseDateUTC(dayIso);
     const dayName = dayD ? ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][dayD.getUTCDay()] + ' ' + orderedDate(dayD.getUTCMonth() + 1, dayD.getUTCDate()) : '';
-    const linkRow = !linkOpts.length ? '' : `<div class="note-item note-link-row"><label class="note-line"><span class="note-row-name">Stays with</span><select class="note-link-select">`
-      + `<option value=""${linkSel0 ? '' : ' selected'}>This day (${escHtml(dayName)})</option>`
-      + linkOpts.map(o=> `<option value="${escHtml(o.value)}"${o.value === linkSel0 ? ' selected' : ''}>${escHtml(o.label)}</option>`).join('')
+    // `data-new-note` marks a row that STARTED on a phase for a new note (the waterfall editor's too): what it says now
+    // differs from what the day holds. Nothing reads it but the test harness (t/lib.js), which picks "This day" on it
+    // for the legs written before the new default.
+    const linkRow = !linkOpts.length ? '' : `<div class="note-item note-link-row"><label class="note-line"><span class="note-row-name">Stays with</span><select class="note-link-select"${linkInit !== linkSel0 ? ' data-new-note' : ''}>`
+      + `<option value=""${linkInit ? '' : ' selected'}>This day (${escHtml(dayName)})</option>`
+      + linkOpts.map(o=> `<option value="${escHtml(o.value)}"${o.value === linkInit ? ' selected' : ''}>${escHtml(o.label)}</option>`).join('')
       + `</select></label><div class="note-link-hint"></div></div>`;
     // A holiday's editor says what it is and what saving does: the NAME, wherever the holiday shows. Its date is in
     // the heading (it is the holiday's, not text to edit), and an empty box says what clearing it brings back.
@@ -45860,21 +46498,22 @@ export function initLegacyApp() {
     const headHtml = `<div class="note-pop-head"><div class="note-pop-heading mv-note-pop-day"><span class="note-pop-title">${escHtml(mvName)}</span>`
       + ` <span class="note-pop-when">${escHtml(mvWhen)}</span></div>`
       + (isAuto ? `<button type="button" class="note-pop-delete" title="Hides it from the month view and its PDF. Tick its Month box in Settings ▸ Automatic notes to bring it back.">Hide Auto-Note</button>`
-                : isHol ? '' : delNoteHtml) + `</div>`;
-    const colourRow = `<div class="note-item note-colour-item"><div class="note-line"><span class="note-row-name">Colour</span>`
+                : isHol ? `<button type="button" class="note-pop-delete mv-holiday-hide" title="Hides this holiday from the month view and its PDF. It stays in the Waterfall and stays a day off. Tick its Month box under Holidays, or right-click its day, to bring it back.">Hide Holiday</button>`
+                : delNoteHtml) + `</div>`;
+    const colourRow = `<div class="note-item note-colour-item"><div class="note-line"><span class="note-row-name">Color</span>`
       + `<span class="note-colour-name">${escHtml(noteColourName(curColor))}</span></div>${notePaletteRowsHtml(curColor)}</div>`;
     const footHtml = `<div class="note-pop-foot">${(isAuto || isHol) ? '<span class="note-pop-keys">Enter to save · Esc to cancel</span>' : ''}`
       + `<button type="button" class="note-pop-save">Save</button></div>`;
     pop.innerHTML = isAuto
       ? `${headHtml}
       <textarea rows="2" placeholder="Clear to hide this auto note">${curText.replace(/</g,'&lt;')}</textarea>
-      <div class="mv-note-pop-hint">Renames it wherever it shows. Its date follows the schedule. Colour is for the month view.${autoStd}</div>
+      <div class="mv-note-pop-hint">Renames it wherever it shows. Its date follows the schedule. Color is for the month view.${autoStd}</div>
       <div class="note-list">${colourRow}</div>
       ${footHtml}`
       : isHol
       ? `${headHtml}
       <textarea rows="2" placeholder="Clear to go back to “${escHtml(holiday.origName)}”">${curText.replace(/</g,'&lt;')}</textarea>
-      <div class="mv-note-pop-hint">Renames this holiday wherever it shows. Colour is for the month view.</div>
+      <div class="mv-note-pop-hint">Renames this holiday wherever it shows. Color is for the month view.</div>
       <div class="note-list">${colourRow}</div>
       ${footHtml}`
       : `${headHtml}
@@ -46026,13 +46665,17 @@ export function initLegacyApp() {
       });
     }
     // Hide Auto-Note: what clearing the box does (ruling 4, R4), as one click. Its class keeps the old word.
+    // ⭐ Hide Holiday (owner, 21 Nov 2026: "add the same hide holiday button in the waterfall pop-up to the month view
+    // pop-up"): the waterfall editor's Hide Holiday mirrored, holidayView[hid].month = false (writeActiveMvNote's holiday
+    // branch), so the month view and its PDF leave it out, the Waterfall keeps its own setting and it stays a day off.
+    // Anything typed or picked in the editor is saved with it, as the waterfall's Hide saves the rest of its editor.
     const delBtn = pop.querySelector('.note-pop-delete:not(.mv-note-delete)');
     if(delBtn){
       delBtn.addEventListener('mousedown', e=>e.preventDefault());
       delBtn.addEventListener('click', e=>{
         e.stopPropagation();
         if(!activeMvNote) return;
-        activeMvNote.deleteAuto = true;
+        if(isHol) activeMvNote.hideHoliday = true; else activeMvNote.deleteAuto = true;
         commitMvNoteEditor();
       });
     }
@@ -46664,7 +47307,7 @@ export function initLegacyApp() {
       let color = mvNoteStartColor();
       if(colorW){
         color = pasteNoteColor(colorW);
-        if(!color) return bad('can’t read the colour “' + colorW + '”');
+        if(!color) return bad('can’t read the color “' + colorW + '”');
       }
       out.push({line: n, iso: isoOf(date), date: date, text: note, color: color});
     });
@@ -46676,10 +47319,13 @@ export function initLegacyApp() {
     if(!ok.length || ok.length !== rows.length) return 0;
     cancelPendingUndoPush();
     pushUndoSnapshot();
+    let linked = 0;
     ok.forEach(function(r){
-      const list = dayNoteList(r.iso).slice();
       const entry = {text: r.text, lane: null, color: r.color};
       if(entry.color && entry.color.toUpperCase() === MILESTONE_COLOR.toUpperCase()) entry.color = null;
+      // A new note stays with the day's first phase (19 Nov 2026, mvLinkPastedNote); a day with none keeps it.
+      if(mvLinkPastedNote(r.iso, entry)){ linked++; return; }
+      const list = dayNoteList(r.iso).slice();
       list.push(entry);
       dayNotes[r.iso] = list;
     });
@@ -46691,7 +47337,7 @@ export function initLegacyApp() {
       monthCursor = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth(), 1));
     }
     markDirty();
-    render(currentSchedule);
+    if(linked) update(); else render(currentSchedule);
     pushUndoSnapshot();
     return ok.length;
   }
@@ -46708,8 +47354,8 @@ export function initLegacyApp() {
     ov.innerHTML = '<div class="paste-notes" role="dialog" aria-modal="true" aria-label="Paste notes">'
       + '<div class="paste-notes-head"><div class="paste-notes-title">Paste notes</div>'
       + '<button type="button" class="paste-notes-x" aria-label="Close">×</button></div>'
-      + '<p class="paste-notes-hint">One note per line: <b>date, text, colour</b>. Dates as ' + pasteDateExample() + ' or 2026-10-20. '
-      + 'A colour is a swatch’s name (red, pink, pale blue, light grey, no fill…) or #RRGGBB, and can be left off. '
+      + '<p class="paste-notes-hint">One note per line: <b>date, text, color</b>. Dates as ' + pasteDateExample() + ' or 2026-10-20. '
+      + 'A color is a swatch’s name (red, pink, pale blue, light grey, no fill…) or #RRGGBB, and can be left off. '
       + 'Columns copied from a spreadsheet work too.</p>'
       + '<textarea class="paste-notes-text" rows="8" spellcheck="false" aria-label="Notes, one per line" '
       + 'placeholder="' + pasteDateExample() + ', Table read, pale blue&#10;' + pasteDateExample(23) + ', Network notes due"></textarea>'
@@ -48430,6 +49076,8 @@ export function initLegacyApp() {
   // A new calendar reuses empty columns (owner, 2 Nov 2026). Before the restore, so a shareable copy or a
   // recovered backup replaces it with its own `colReuse`, and absent means OFF there.
   colReuse = true; reflectColReuse();
+  // ...and starts with Post's Final Delivery note ticked (owner, 19 Nov 2026), replaced the same way by a restore.
+  autoNotesOn = newCalendarAutoNotesOn();
   restoreSavedState();
   foldAllHiatuses();   // a calendar opening itself: its hiatus cards folded, as a Load's (AUD2-036)
   refreshAfterRestore();
@@ -48524,6 +49172,14 @@ export function initLegacyApp() {
       }
 
       const MARKER = 'version.json';
+      // ⭐ EVERY RELEASE, NOT ONLY A VERSION CUT (owner, 19 Nov 2026: *"Whenever theres a new update to the app, lets add
+      // the blue update bar to the top"*). Most pushes go live as "Unreleased" with APP_VERSION unchanged, and the bar
+      // compared versions only, so nobody was told. The build now stamps a hash of itself into <meta name=
+      // "sptcal-build"> and into version.json's `build` (tools/build-stamp.mjs), and a DIFFERENT stamp is an update too.
+      // A push that changes only docs or tests builds the same bytes and the same stamp, so it shows nothing. Never when
+      // the live version is OLDER than this copy (a rollback: reloading would take the user backwards), and never for
+      // "dev" (an unbuilt page) or a marker with no stamp (a rollback's, or an old release's).
+      const BUILD = ((document.querySelector('meta[name="sptcal-build"]') || {}).content) || 'dev';
       const EVERY  = 30 * 60 * 1000;   // the marker is a few dozen bytes; this is not traffic
       let lastCheck = 0, shownVersion = null, dismissedVersion = null;
       // Stop asking after a few consecutive failures. A frozen releases/vX.Y.Z.html copy
@@ -48546,15 +49202,17 @@ export function initLegacyApp() {
         return false;
       }
 
-      function show(remote){
+      // `key` is what a dismissal remembers (the version, plus the stamp when there is one); `remote` is the version.
+      function show(remote, key){
         const el = document.getElementById('update-notice');
-        // Dismissal is per VERSION, not forever: waving away 1.2.1 should not hide 1.3.0.
-        if(!el || dismissedVersion === remote) return;
-        shownVersion = remote;
-        el.querySelector('.ln-text').innerHTML =
-          'Version <strong>' + escHtml(remote) + '</strong> of the calendar builder is available' +
-          ' — this copy is <strong>' + escHtml(APP_VERSION) + '</strong>. Reloading picks it ' +
-          'up. <strong>Save first</strong> if you have unsaved changes.';
+        // Dismissal is per RELEASE, not forever: waving away one update should not hide the next.
+        if(!el || dismissedVersion === key) return;
+        shownVersion = key;
+        // A new version number is named; a release without one (the same number, a new stamp) is just "an update".
+        el.querySelector('.ln-text').innerHTML = (remote !== APP_VERSION
+          ? 'Version <strong>' + escHtml(remote) + '</strong> of SPTCal is available. '
+          : '<strong>An update to SPTCal is available.</strong> ') +
+          'Reload to get it. <strong>Save first</strong> if you have unsaved changes.';
         el.hidden = false;
       }
 
@@ -48578,8 +49236,12 @@ export function initLegacyApp() {
           if(!res.ok){ if(++failures >= MAX_FAILURES) giveUp(); return; }
           const data = await res.json();
           failures = 0;
-          if(data && typeof data.version === 'string' && isNewer(data.version, APP_VERSION)){
-            show(data.version);
+          if(data && typeof data.version === 'string'){
+            const stamp = typeof data.build === 'string' ? data.build : '';
+            if(isNewer(data.version, APP_VERSION)
+               || (stamp && BUILD !== 'dev' && stamp !== BUILD && !isNewer(APP_VERSION, data.version))){
+              show(data.version, data.version + '/' + stamp);
+            }
           }
         } catch(_){
           // Offline, blocked, or the marker is not deployed yet. Silence is the correct
@@ -48599,6 +49261,9 @@ export function initLegacyApp() {
           // SSO gate (HANDOFF §2f), a navigation is the form that can complete an interactive
           // login; a background fetch simply fails. The existing beforeunload handler still
           // guards unsaved work, so this cannot silently discard a calendar.
+          // ⭐ Tells the What's New window (WhatsNewDialog.jsx) that the next launch is an UPDATE, which it needs only
+          // when this machine has never recorded a What's New entry (the first release that carries the window).
+          try { localStorage.setItem('sptcal.updating', '1'); } catch(_){}
           location.reload();
         });
       }

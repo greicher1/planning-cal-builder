@@ -20,6 +20,30 @@
     localStorage.setItem('sptcal.prefs', JSON.stringify(o));
   } catch(e){}
 })();
+// ⭐ A NEW NOTE IS A NOTE OF ITS WEEK (OR DAY) IN EVERY LEG BUT THOSE THAT TEST THE DEFAULT. Since 19 Nov 2026 (owner: "New
+// default, notes should stay with their specifc phase week") a note editor opened on a NEW note starts "Stays with" on the
+// row's first phase; the app marks that row's select `data-new-note`. The legs written before were written for a note of
+// the week / day, so this picks "Week of …" / "This day" the moment such an editor opens -- what a user now does for one.
+// A leg that tests the default (t/notephase.js, t/phasemonth.js) sets window.__keepNewNoteDefault = true at its top. Paste
+// has no such choice: legs that paste were re-expected one by one.
+(function(){
+  try {
+    new MutationObserver(function(){
+      if(window.__keepNewNoteDefault) return;
+      var sel = document.querySelector('select.note-link-select[data-new-note]:not([data-harness-week])');
+      if(!sel) return;
+      sel.setAttribute('data-harness-week', '');
+      if(sel.value){ sel.value = ''; sel.dispatchEvent(new Event('change', {bubbles: true})); }
+    }).observe(document.documentElement, {childList: true, subtree: true});
+  } catch(e){}
+})();
+// ⭐ POST'S "FINAL DELIVERY" STARTS OFF IN EVERY LEG BUT ITS OWN. A NEW calendar starts with it ticked for users
+// (owner, 19 Nov 2026), and every leg builds on a new calendar: the reference calendar (buildFixture) and the baselines
+// cut from it were cut without that note in Post's last week. The app reads this localhost-only key at the boot and at
+// New (newCalendarAutoNotesOn); t/finaldelivery.js removes it at its top, before the app, so it tests the users' default.
+(function(){
+  try { localStorage.setItem('sptcal.finalDeliveryTest', 'off'); } catch(e){}
+})();
 window.__T = (function(){
   // ⚠️ NATIVE SETTER, not `e.value = v`.
   // React installs its own `value` setter on the input prototype and tracks the last value it
@@ -185,6 +209,11 @@ window.__T = (function(){
     if(!ta) throw new Error('note editor did not open');
     ta.value=text;
     ta.dispatchEvent(new Event('input',{bubbles:true}));
+    // ⭐ A NOTE OF THE WEEK, as this helper always made: since 19 Nov 2026 a new note's "Stays with" opens on the row's
+    // first phase (t/notephase.js holds that default), so the helper picks "Week of …", as a user now does for one. A
+    // week with no phase has no row; a cell already holding a week note opens on it.
+    var lk=document.querySelector('.note-pop .note-link-select');
+    if(lk && lk.value){ lk.value=''; lk.dispatchEvent(new Event('change',{bubbles:true})); }
     // Ctrl+Enter is the explicit commit; a body click relies on an outside-click handler that
     // a synthetic click does not always satisfy.
     ta.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',ctrlKey:true,bubbles:true}));
@@ -558,7 +587,7 @@ window.__T = (function(){
     return dbs;
   }
   // The app's OWN dialogs (uiAlert / uiConfirm) are Mantine modals. ⛔ Never read them with
-  // document.querySelector('[role="dialog"]'): the four toolbar tool popovers and #help-overlay are
+  // document.querySelector('[role="dialog"]'): the four toolbar tool popovers and Help (.help-dlg) are
   // also role="dialog" and come FIRST in the document, so a first-match selector never sees the
   // modal -- which made one audit result claim "no dialog" when the app had shown one.
   function modalText(){
@@ -943,6 +972,26 @@ window.__T = (function(){
     document.body.click();
   }
   function done(o){ scrubSurrogates(); document.getElementById('R').textContent=JSON.stringify(o); }
+  // ⭐ SHOW INFO'S FIELD-ORDER ERA (20 Nov 2026). `368f9e2` (19 Nov 2026, owner: "fields in the order each mode is
+  // filled in") moved Show info's markup to num-blocks, days-per-block, num-episodes, shoot-days-per-ep, and
+  // fields.byId is built in DOCUMENT order, so every Save since writes those four keys in that order. A file saved
+  // before writes shoot-days-per-ep, num-episodes, num-blocks, days-per-block. Same ids, same values; only the key
+  // order moved, and nothing reads that order (applyStateSnapshot sets each value with no event; Date Last Edited
+  // hashes sorted keys). A leg that compares a Save's fields.byId with an older fixture or baseline puts the four in
+  // today's order through this, so every OTHER id still has to be where it was. Takes a fields.byId object or an
+  // array of [id, value] pairs (phasesui's records) and returns the same shape; anything without all four is untouched.
+  var SHOW_INFO_ORDER = ['num-blocks', 'days-per-block', 'num-episodes', 'shoot-days-per-ep'];
+  function showInfoOrderEra(byId){
+    var pairs = Array.isArray(byId) ? byId.slice() : Object.keys(byId || {}).map(function(k){ return [k, byId[k]]; });
+    var at = [];
+    pairs.forEach(function(kv, i){ if(SHOW_INFO_ORDER.indexOf(kv[0]) !== -1) at.push(i); });
+    if(at.length === SHOW_INFO_ORDER.length){
+      var val = {}; at.forEach(function(i){ val[pairs[i][0]] = pairs[i]; });
+      at.forEach(function(i, n){ pairs[i] = val[SHOW_INFO_ORDER[n]]; });
+    }
+    if(Array.isArray(byId)) return pairs;
+    var o = {}; pairs.forEach(function(kv){ o[kv[0]] = kv[1]; }); return o;
+  }
   return {set:set,sleep:sleep,closePops:closePops,shiftRow:shiftRow,shiftPress:shiftPress,shiftDrag:shiftDrag,shiftSide:shiftSide,
           solveRow:solveRow,solvePress:solvePress,solveDrag:solveDrag,buildFixture:buildFixture,showHolidaysInSheet:showHolidaysInSheet,
           typeUserNote:typeUserNote,openCell:openCell,addHiatus:addHiatus,openViaFakePicker:openViaFakePicker,
@@ -954,5 +1003,5 @@ window.__T = (function(){
           openSettings:openSettings,closeSettings:closeSettings,settingsTabOf:settingsTabOf,shownInSettings:shownInSettings,
           pdfDialog:pdfDialog,pdfDialogPick:pdfDialogPick,applyBarSizeQuery:applyBarSizeQuery,barSizeShown:barSizeShown,
           applyNoteSizeQuery:applyNoteSizeQuery,noteSizeShown:noteSizeShown,pickSelect:pickSelect,
-          rebuildAll:rebuildAll, solveKeepSide:solveKeepSide};
+          rebuildAll:rebuildAll, solveKeepSide:solveKeepSide, showInfoOrderEra:showInfoOrderEra};
 })();

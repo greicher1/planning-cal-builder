@@ -3,21 +3,17 @@
 A TV production scheduling tool. Phase start dates + durations in, and out comes a week-by-week
 waterfall calendar, a month calendar, an Excel workbook and a printable PDF.
 
-**Live:** <https://greicher1.github.io/planning-cal-builder/>
-**v1.0.0 (frozen):** `releases/v1.0.0.html` — also reachable at
-<https://greicher1.github.io/planning-cal-builder/releases/v1.0.0.html> **once this commit and the
-`v1.0.0` tag are pushed.** Until then the copy is local only; `git push && git push --tags`.
+**Live:** <https://sptcal.pages.dev/>, behind a sign-in, as an installed app (since v1.21.0; the old GitHub Pages
+address shows a "moved" screen). Every version is kept as `releases/vX.Y.Z.html`.
 
-One self-contained `index.html`. No build system, no package manager, no server. Open the file and
-it runs.
+The app is one self-contained file, built with Vite from `src/` (`npm run build` → `dist/index.html`). The root
+`index.html` is the legacy v1.2.0 app, kept unchanged.
 
-**Browser:** use **Chrome or Edge.** A calendar will *open* in any modern browser, but saving in
-place — writing back to the same file, the recent-files list, autosave — needs the File System
-Access API, which only Chromium browsers have. In Safari or Firefox, Save falls back to downloading
-a new copy each time, and printing has not been tested.
+**Browser:** **Chrome or Edge** only. Saving and loading need the File System Access API, which only Chromium
+browsers have: in other browsers there is no Load, Save downloads a `.sptcal`, and printing has not been tested.
 
-**For contributors and agents, the reading order is:** [`HANDOFF.md`](HANDOFF.md) →
-[`CLAUDE.md`](CLAUDE.md) → [`PROJECT-CONTEXT.md`](PROJECT-CONTEXT.md).
+**For contributors and agents:** the rules are [`GOVERNANCE.md`](GOVERNANCE.md) and its two companions;
+[`CLAUDE.md`](CLAUDE.md) loads them and gives the reading order (WORK-8).
 
 ---
 
@@ -25,11 +21,488 @@ a new copy each time, and printing has not been tested.
 
 This project versions the **built app**, not the repo. A version is cut when the app changes in a
 way a user would notice or a future session would need to return to. See
-[`CLAUDE.md`](CLAUDE.md) → "⛔ Changelog every substantial change" for when and how.
+REL-9 and REL-10 in [`GOVERNANCE.md`](GOVERNANCE.md) for when and how.
 
 <!-- Newest first. Add new entries directly under this line. -->
+### Unreleased — a recent calendar Chrome doesn't answer for says so after 5 seconds (2 Dec 2026)
 
-### Unreleased — Post's end note reads "Final Delivery 9/22/28" (19 Nov 2026)
+The owner: clicking "Pick up where you left off", or any other recent calendar on the start screen or in the File menu,
+did nothing at all in the installed app. Found in the owner's own console: Chrome's file access had wedged, so its
+permission check and file read never answered for any stored file, not even with an error, and SPTCal waited for ever
+without a word. Quitting Chrome cleared it. SPTCal's own code was fine (identical to `main`, and loading normally on
+localhost). Then: *"add the dialogue when chrome doesnt respond"*, *"do it in 5 seconds"*.
+
+Now every call Chrome answers by itself on the way to loading a stored file (the permission check, the read, and the
+write check for a double-clicked file or a recovered backup) gets 5 seconds (`fileAnswerOrGiveUp`, `FILE_ANSWER_MS` in
+`app.js`). Past that the app says *"Chrome didn't respond when SPTCal asked to load "<file>". This happens now and then,
+and restarting Chrome fixes it."*, then how: Command + Q on a Mac, close every Chrome window on Windows. A late answer is
+ignored, so nothing loads behind the message, and the file stays in the recent list. Chrome's own permission prompt is
+never timed: it waits for the person. Verified: new leg `fileanswer` 7/7 (6 of 7 red on `origin/main` `50726e3`: silence
+for 12 s and the late file loading out of nowhere), in `gate.sh` beside `startrecents`; `startrecents` 10/10, `firstrun`
+21/21, `nofsa` 7/7, `recoverfail` all four modes, `restore` identical to its baseline, `npm run check` 47/47, and by hand
+with a real mouse in the browser pane. Chrome only; nothing frozen, nothing saved, no output changes. Not on What's New
+(a small fix, a message only).
+
+### Unreleased — four full-gate tests brought up to date with the live app (24 Nov 2026)
+
+The governance trial gate (24 Nov 2026, on the build that is live, sha256 `6e8bdfc1…`) found four tests that fail on
+their own. None of them found a bug in the app. Tests only: no app code, no saved-file change, nothing a user sees.
+
+- **`notelook` M2 was out of date.** It expected a holiday opened in the month view to have no button. The owner asked
+  for the waterfall's **Hide Holiday** there too on 21 Nov ("The month view's holiday editor has Hide Holiday", below);
+  that change updated `holidayrename` but not this test, which only the full gate runs. M2 now expects Hide Holiday at
+  the top right, as the waterfall's W4 does.
+- **`dblclickdlg` D10-D12 were out of date.** They looked for the old one-page Guide (`#help-overlay`), which the new
+  Help replaced (owner's picks 21 Nov, live 23 Nov: "a new Help: a window…", below). With it gone the check failed
+  inside the page and read as "Help closed". They now look for the new Help window. A double-click on ? still sends its
+  second press onto Help's overlay (recorded on D11), so the test still exercises the trap it was written for.
+- **`settingswin` W10 and `sideboxes` S12 depended on the machine's scroll bars.** Where a scroll bar takes room
+  (Windows, and a Mac's headless Chrome whenever a mouse is plugged in), the sidebar on the Phases tab and the side-box
+  column show a 15 px scroll bar; where scroll bars float over the content (a Mac with only a trackpad) they take none.
+  W10 compared the open Settings window with the sidebar's width measured later, closed, on the scrolled Phases tab
+  (383 against 368 px): it now measures the sidebar inside its border while the window is open. S12 compared box sizes
+  at 50% zoom, where this calendar's side column fits and drops its scroll bar (boxes 109 px wide), with 100%, where it
+  scrolls (94 px): it now reserves the scroll bar's room during the check, so only the zoom is judged. Both were already
+  seen red on untouched `main` on 16 Nov for this reason (handoff/2026-11.md). Earlier gates passed them only because
+  scroll bars floated during those runs.
+
+Verified (single tests on private ports, gate.sh's own pass rules): on the live build `notelook` 13/13, `dblclickdlg`
+14/14, `settingswin` 21/21 (alone; once under load it timed out loading a file before W10), `sideboxes` 78/78. The old
+versions are red there (12/13, 11/14, 20/21, 77/78). Each new check is red on a mutant of what it guards: M2 with the
+month Hide Holiday button removed; D11 (and D12) with Help's double-click guard removed; W10 with the window 20 px
+narrower, and with the sidebar keeping its scroll bar while Settings is open; S12 (and R9, R14) with the side columns
+following the zoom. With scroll bars made to take no room (`scrollbar-width:none` on every element, standing in for
+floating scroll bars), the new W10 and S12 are green, and so are the OLD ones (21/21, 78/78), which confirms the cause.
+No full gate: no app, export or saved-file code changed (REL-6), and every baseline was byte-identical in the trial
+gate. Found while measuring, put to the owner (card `windows-scrollbar-shifts`): where scroll bars take room, opening
+Settings on a long sidebar tab widens the Show / Phases / Settings buttons by 5 px each, and a side box in a column
+that scrolls is drawn 15-17 px narrower than its column, so a line can wrap onto more screen rows than it prints on.
+
+### Unreleased — the deploy waits for its Pages artifact instead of failing on a race (24 Nov 2026)
+
+The last two pushes' deploys (runs 45487646293 and 45507307429) failed at the Deploy step, and the Cloudflare publish
+after it was skipped. `actions/deploy-pages` lists the run's artifacts about half a second after the upload step ends,
+and GitHub sometimes lists the new `github-pages` artifact a moment later than that: "Found 1 artifact(s)" (only the build
+job's), "No artifacts named github-pages were found". Every deploy that failed from 19 to 24 Nov was this, 7 of the 54
+pushes to main; the runs that worked had the same gap and won the race. Each of the 4 re-runs among them then failed on
+"Multiple artifacts named github-pages", which is why REL-14 forbids re-running.
+
+`deploy.yml`'s deploy job now waits, at most about 60 s, until the run's artifact list (REST API, which needs the new
+read-only `actions: read`) holds the exact artifact its upload step made, by id. Then it deploys. If that first Deploy
+attempt fails anyway (deploy-pages lists through the artifact service, which could lag the REST list), it pauses 15 s and
+runs deploy-pages once more with the same artifact; the environment's URL comes from whichever attempt ran. If the
+second attempt fails too, the job fails and the Cloudflare step is skipped, as before. Every action stays pinned by
+commit SHA; the rollback (`release` input) goes through the same steps.
+
+Verified: the workflow parses (Ruby's YAML) with the step order and conditions intended; the wait script, run under
+GitHub's own `bash -eo pipefail` against the real API, finds the 24 Nov run's Pages artifact on the first try, waits out
+and warns (exit 0) for an id the run doesn't list or a run that doesn't exist, and falls back to the name when the id is
+empty or not a number. The deploy itself can only run on `main`, so the first proof is the push that carries this. The
+retry path runs only when a race happens, so it is not yet seen working. No app change: `dist/` is byte-identical, no
+saved-file change, no full gate owed (REL-6).
+
+### Unreleased — Help opens on top of every menu (23 Nov 2026)
+
+The owner: "More in Help" from the ⓘ in the Shift or Build Around box opened Help *under* that box, *"any menu should never
+appear on top of the help menu"*. Help's window was at Mantine's default layer, 200; the two boxes and every other menu sit
+at 300, the ⓘ cards and the header-template and Paste notes dialogs at 400. Help's `Modal` now has `zIndex={500}`, above all
+of them (only the load-failure screen and the install gate are higher). A box left open waits behind Help's scrim; a dragged
+one is still there when Help closes, an undragged one closes on the first click inside Help (the 16 Nov click-outside rule,
+unchanged). Verified: the `help` leg's new H12 drags each box open, opens Help, and finds Help at every point of both boxes,
+and scans every app stylesheet rule outside Mantine's layer for a z-index of 500 or more (none). With the fix taken out, H12
+is red (both boxes over Help, Help at 200). The whole `help` leg is green (13/13) and `npm run check` 47/47. Help-only and
+chrome-only: no grid, export or saved-file change.
+
+### Unreleased — a new Help: a window with a sidebar, search, pictures and Show me (23 Nov 2026)
+
+The owner asked for a refined Help (21 Nov 2026): a sidebar of sections, a wider window, screenshots, diagrams and color.
+Picks from the plan page: a wide window, the "Docs" design, "picture first, details folded", crisp pictures, plus search,
+a ? that opens the page for what you are doing, ⓘ links, an "I only use the Month view" switch, a What's New history and
+reopening the last page. Mid-build: it must stay cheap to update, with no big new gates.
+
+- **What it is.** `src/help/` (its `README.md` is the cheat-sheet): a Mantine window with 14 sections and 45 short
+  articles, one file each (`articles/<id>.jsx`), the list in `toc.js`. It replaced the one-page Guide (`#help-overlay`,
+  about 10,700 words, no pictures). Each article opens with a lead and folds its details; keys are written for the computer
+  in use (⌘ on a Mac, Ctrl elsewhere); 20 **Show me** buttons close Help and ring the real control, switching view or
+  Settings tab first. Pictures (33) are made by `node tools/help-shots.mjs` from the built app on a made-up show,
+  "Harbor Lights" (`tests/fixtures/help-demo.sptcal`), so none is a real schedule and a retake is one command.
+- **? and the ⓘ hints.** With the Shift box, Build Around, a note editor, a day's menu or Settings open (by tab: Preferences,
+  Region, Presets), ? opens that page; otherwise the last page read, else the view's own. Nine hints say "More in Help →".
+  Search reads every article. Chrome only: nothing here is frozen, saved in a calendar or in any export.
+- **Two read-only audits** asked of all 64 pages written whether a newcomer needs the page or the app already says it (once letting
+  the reader use hover text and ⓘ, once not). About 20 wrong or stale claims were fixed and the facts only a hover said
+  were added (autosave rewrites your real file, a new calendar starts on no Region, Auto throws header lines away, "12 + 1" is
+  not 13 days, the 19 Nov "a new note stays with its phase" default, Blocks mode, which resets ask first…). A separate reader
+  then checked every new claim against the code and five more were corrected. Then, at the owner's pick, twenty small pages were folded into the page that explains the same thing (64 to 44: custom and
+  hide-a-phase into phase cards, one-phase hiatus into hiatus, nudge and drag into Shift or Build Around, Compare into
+  scenarios, holiday notes into automatic notes, Paste notes into Month notes, three settings pages into Preferences, the
+  day menu into the Month view, template variables and Date Last Edited into Header, Excel into the PDF page, the File
+  menu, autosave and troubleshooting into Save, and the Region tab and holiday lists into Region). None had shipped. The owner then asked for a "What is SPTCal?" page: a plain overview (what it does, what it is good at, where
+  your calendar lives), first in the sidebar and the page Help opens on in the Waterfall.
+- **Owner ruling: no printed captions.** Ten one-line captions under controls were built on localhost and rejected (*"i
+  want less on-screen text as it looks ugly. I'd rather hide it behind 'i' symbols or in the help page"*); all reverted.
+- **Found by the new test.** Esc in the search box closed all of Help instead of clearing the search (Mantine closes a
+  modal on Esc in the capture phase). A Show me aimed at a control that was hidden (Show info draws some boxes twice, one
+  per Schedule by mode; the Region's real select lives in a closed Settings window). And `?` with Settings open never
+  matched: it tested a class (`.active`) the Settings button never had, so it now reads `aria-expanded` and routes by tab.
+- **Tests.** One `help` leg (12 cases, in `gate.sh`) opens every article and checks title, lead, pictures, search, Esc, the
+  Month-only switch, that Help changes nothing in the calendar (no field, no Undo step), every Show me, the ? contexts, no
+  stale wording in any article and the facts that mattered most; red on a stale phrase and on a dead Show me. The Guide's
+  text checks in six legs moved into it (`filekeys` H1, `firstrun` H1, `noresetall` A4, `simpostlabel` S2, `exportnames` X7,
+  `swapwords` R6); `oskeys` H1 / H2 read the Keyboard shortcuts article on each platform. `tools/check-help-jsx.mjs`
+  parses articles in a second and fails on any ⓘ `help="…"` that names no article. A Help change is gated by those, never
+  the full gate.
+- **Verified:** `help` 12/12, `oskeys` ×3, `filekeys`, `firstrun`, `noresetall`, `simpostlabel`, `exportnames`, `swapwords`
+  (results in HANDOFF), `npm run check` 46/46, and by hand in the browser (every article, a Show me through Settings, the ⓘ
+  link). `origin/main` (23 Nov 2026: the holiday rename from the Settings list, the frozen-code guard, the cut-note "…")
+  is merged in and re-checked: `npm run check` 47/47, `help` 12/12, `oskeys` ×3, `filekeys`, `firstrun`, `noresetall`,
+  `simpostlabel`, `exportnames`, `swapwords`, `holidayrename` 20/20, `wfnoteellipsis` 11/11.
+
+### Unreleased — the frozen code is locked by a check, not just by a rule (21 Nov 2026)
+
+Owner, 21 Nov 2026: *"Build the guard"*.
+
+- **`npm run check` now fails when any of the 55 frozen engine declarations changes** (the grid, the width model, text
+  fitting, direct manipulation, the writers, and the four functions named frozen edits made frozen). `tools/frozen-lock.mjs`
+  fingerprints each one's exact text and compares it with `tools/frozen-lock.json`; the deploy runs the check before
+  publishing, so a frozen change without an approved re-lock cannot reach the live site.
+- **An approved frozen edit re-locks in the same commit**, quoting the owner's approval:
+  `node tools/frozen-lock.mjs --approve "<words, date, what changed>"`. The approval is stored on each re-locked entry, and
+  `git log` of the lock file lists every frozen edit from now on.
+- **Not covered:** behaviour (the gate still guards the outputs) and the frozen CSS, which waits on an owner ruling.
+- **Verified:** the check runs in 0.23 s; its self-test catches a one-space change to each of the 55 and a rename;
+  `npm run check` 47/47, and red with a comment added inside `renderMonthView`. Replayed over the last 30 days of `main`, it
+  would have stopped all 38 commits that changed frozen text. No product file changed, so no gate and no What's New.
+### Unreleased — every bar in the Month view reorders, Tandem and Prep included (21 Nov 2026)
+
+Owner, 21 Nov 2026: *"Ensure all phases of any type (including sim post, episodic/block prep, and tandem, can be
+arranged up and down in any order in the month view"*.
+
+- **Tandem bars now have the six-dot reorder grip.** A loose Tandem (moved, the last episode's, or on a calendar
+  labelled by Production Week) is its own row in the order, like any phase: drag it above or below Production, Prep or
+  anything else, and it keeps that place in every week, on screen and in the month PDF. A Tandem drawn on its
+  episode's line moves that whole line (Production) with it, so it never leaves its episode (ruling R6).
+- **Sim Post and Episodic / Block Prep** already reordered (Prep as one row: its bars still stack among themselves by
+  episode); now checked by a leg with the rest.
+- Saved as `doubleUp` in `mvPhaseOrder` (a segment key the sanitizer already kept), so no new save key and no version
+  bump. Back to date order (the header button) puts it back. Help's "What sits on top" paragraph says so.
+- **No frozen edit:** only the reorder grip (`installMonthOrderDrag`) changed, which used to skip every Tandem pill;
+  frozen E1 / SO1 already ordered the loose double-up segment and prep. A calendar that never reorders draws exactly as
+  before.
+- **Verified:** new leg `mvorderdu` 10/10 (in `gate.sh` after `mvordersp`), red on the build before (no grip on a
+  Tandem bar); `mvorder`, `mvordersp`, `doubleups` (live, doubleups, doubleups-half, doubleups-blocks); `npm run check`;
+  in the browser on `doubleups`: Prep above Production, a loose Tandem above its Shoot, a joined Tandem taking
+  Production below Prep.
+
+
+### Unreleased — A holiday is renamed from the Holidays list (21 Nov 2026)
+
+The owner asked for a holiday's name to be editable from the Holidays list in Settings › Region, with no text box until
+you point at it, as the episode names in Production's settings work. Each name now reads as plain text; pointing at it
+draws the box and a click edits it in place. Enter or clicking away renames the holiday everywhere it shows (the
+waterfall, the month view, the workbook and both PDFs), the same rename the month view's holiday editor makes, for that
+date only. Esc puts the name back (and leaves the Settings window open), and clearing it brings back the holiday's own
+name, shown in gray while the box is empty. One undo step. The name is a plaintext contenteditable rather than an input,
+so a long name still wraps as before; the box moves nothing (every row's height and name position measured unchanged). A
+name being typed survives the list redrawing under it. The scenario probe now waits while any contenteditable field is
+being typed in (it missed plaintext-only ones). Nothing saved changes shape (`holidayNames` as before) and nothing frozen
+was edited. Help and the card's hint say so. Verified: `holidayrename` with new S1-S5, `holidayenable`, `settingswin`,
+`regionlock`, `mvmenu`, `npm run check` 46/46, and in the browser.
+
+### Unreleased — The month view's holiday editor has Hide Holiday (21 Nov 2026)
+
+The owner asked for the waterfall note editor's **Hide Holiday** button in the month view's editor too. A holiday opened
+in the month view now shows Hide Holiday at the editor's top right, in the same place and look as the waterfall's. It is
+the waterfall's twin: it sets the holiday's Month box off (`holidayView[hid].month = false`), so the month view and both
+month PDFs leave it out, while its Waterfall box keeps whatever it was and the day stays off (no date moves). A rename or
+colour typed before the click is saved with it, as the waterfall's Hide saves the rest of its editor. One undo step. The
+Help window says so. Nothing saved changes shape (the key and its values already existed) and nothing frozen was edited.
+Verified: `holidayrename` 15/15 with a new H1 (the button, month only, Waterfall box and the next day's holiday
+untouched, undo), `npm run check` 46/46, and in the browser on the `holidayrename` fixture (hide, undo, redo, rename
+then hide).
+
+### Unreleased — date boxes take and show a two-digit year: 01/04/26 (21 Nov 2026)
+
+Owner, 4 Nov 2026: *"you can type 26 instead of 2026"*, and the box *"should read 01/04/26"*.
+
+- **Every date box in the sidebar, and the toolbar's two (Shift's To a date, Build Around's), shows the year as two digits:**
+  01/04/26, and an empty box reads mm/dd/yy.
+- **Typing 26 means 2026.** Any year under 100 becomes 20xx once you finish it: when you leave the box, press Enter or
+  Tab, or press any key but a digit. Four digits still work, and 2, 0, 2, 6 still types 2026.
+- **No "Check that year" while you type.** A half-typed year (0026, or 0002 / 0020 / 0202 on the way to 2026) no longer
+  reaches the calendar until it is finished, so the red message and the blank preview don't flash mid-typing. A
+  three-digit year left in the box (a typo) is still refused and ringed, as before.
+- A snapped start still shows its Monday, and an Ends box its Friday, exactly as for a typed 2026; one undo takes the
+  edit back.
+- What's New tells users: "Type a two-digit year".
+
+The box still holds the full date (2026-01-04), so saved files, the grid and every export are unchanged; the two
+digits are paint only (`legacy.css` clips Chrome's year field to its last two digits, with tabular figures so 2011
+reads 11, not 011). The typing half is `holdUnfinishedYear` / `finishTypedYear` in `app.js`, capture-phase on the
+document so the Monday snap, the Ends boxes and the tools all see 2026. No frozen code. New leg `twodigityear` 13/13
+(red on a no-expansion mutant: Y2, K1, K2, B1, B2); `snapbox`, `datepick`, `endsdate`, `prodends`, `calrange`,
+`snaptools`, `builtindates`, `badyear`, `snapoff`, `undokeys` green; `npm run check` 40/40; real keystrokes in the
+browser pane (0 1 0 5 2 6 then Enter → 2026-01-05, no refusal while typing). Built 4 Nov; re-checked on 21 Nov after
+merging `main`: `npm run check` 46/46, the legs above plus `panelstale`, `buildaround`, `anchorside`, `finishbefore`
+green, and real typing beside the phase cards' ▲ / ▼.
+
+### Unreleased — A waterfall note or hiatus band cut off by its row ends in "…" (21 Nov 2026)
+
+The owner asked that a note made bigger than its row holds stop being cut off silently and end in an ellipsis instead.
+A waterfall note or hiatus band given its own size (or a pinned row the automatic shrink cannot fit) was cut by the
+cell's height mid-line, with nothing to say text was missing. Now, on screen and in the waterfall PDF, the lines the
+row shows are kept and the last ends in "…" (frozen edit EL1, owner's pickers "Screen + PDF" and "Notes and hiatus
+bands": `cellClampLines` / `cellClampCss` in `renderSpreadsheetView` and `applyCellFitLive`, `wfPdfEllipsize` in
+`buildWaterfallPdf`). A line counts as shown when at least half of it is in the row, so the familiar two-line note in a
+20 px row keeps its second line and changes in no way. Excel is unchanged: it keeps every note whole in its cell. The
+month view already did this. The same holds for a note with more lines than even the smallest automatic size fits: the
+reference calendar's 6/29/26 cell (three lines in a 20 px row) now reads "Independence Day (Observed) 7/3/26…", and its
+third line, which the cell already hid, is no longer drawn into the PDF. Gate 2's `base.pdf` was re-cut for that one
+cell (owner's picker *"Accept, update refs"*; its README). Verified: new leg `wfnoteellipsis` 11/11 (7 of 11 red on the
+build before), `npm run check` 46/46, the full gate (green but for that cell and three legs that expected the PDF to
+write hidden lines: `notewrap` A/D, `noteviews` P1, `phasenotes` X2, now 16/16, 15/15, 21/21; six legs that failed
+under load passed when rerun alone).
+
+
+### Unreleased — Shift keeps every phase's distance from the wrap (20 Nov 2026)
+
+The owner asked that, when a shift moves Production and its new dates change how long the shoot takes, the phases
+around the wrap keep their distance from it, instead of leaving a week's gap or overlap. A shoot can grow or shrink
+on its new dates because a holiday falls in it or drops out, or because a day marked Off or a weekend marked as a shoot
+day lands differently. Now, after Shift (the arrows, By weeks, To a date) or a hiatus ripple moves Production, every
+phase tied to the wrap that the move also moved (one starting after the wrap day, or one running alongside whose last
+working day is in the wrap week) moves by the extra working weeks too (`shiftWithWrapFollow`, `wrapFollowBefore`,
+`wrapFollowAfter`), stepping over held hiatuses as the shift itself does. A phase left unticked stays, a phase straddling the wrap stays,
+and Production's own ▲ / ▼ stay one-phase-only. The result line names the cause and the follow ("Wrap 9/14/26: Labor
+Day falls in the shoot now. Post and Localization were also pushed 1 wk to keep their distance from the wrap.").
+To a date with Production "ends by" now searches back a week at a time until the wrap is on or before the date. One undo
+step, nothing saved changes shape, and no output moves for a calendar whose shoot keeps its length (the reference
+calendar's own shifts are unchanged). Verified: new leg `shiftwrapfollow` 14/14, 21 related shift, build and ripple legs,
+`npm run check` 46/46, and the full gate, whose every baseline comparison is identical.
+
+### Unreleased — Four harness checks re-premised for Show info's field order (20 Nov 2026)
+
+`hidewf` F1 + F3, `phasesui` P1 and `hiatusripple` R0 had been red on `main` since `368f9e2` (19 Nov 2026, Show info's
+fields in the order each mode is filled in). All four compare a Save's `fields.byId` with a file saved earlier, and that
+commit moved `#num-episodes` / `#shoot-days-per-ep` after `#num-blocks` / `#days-per-block` in the markup, so the four
+keys are written in a new order. Measured on all 46 `phasesui` fixtures: the four keys' order is the ONLY difference,
+every id and value identical. Nothing reads the order (`applyStateSnapshot` sets each value with no event; Date Last
+Edited hashes sorted keys; the undo base is a fresh capture), so the reorder was intended and harmless, and the checks,
+not the app, were re-premised: `T.showInfoOrderEra()` (t/lib.js, inlined in `hiatusripple.mjs`) puts those four ids of
+an older fixture or baseline in today's order and leaves every other id where it was. No fixture or baseline file
+changed, no app code changed. **Verified:** `hidewf` 19/19, `phasesui` 8/8, `hiatusripple` 19/19 (each alone, on
+`dist/`), `npm run check` 46/46.
+
+### Unreleased — The whole toolbar fits on a 13" MacBook Air (19 Nov 2026)
+
+The owner asked whether a 13" MacBook Air shows the calendar toolbar in full; it did not (the line needed about 1,690 px,
+and the Air's window is 1,470, or 1,440 on an M1, so Fill Gaps, Side Boxes and Header went into the ••• More menu). On
+"Make it fit" the owner was shown two mockups and picked "Option B": at 1,700 px and narrower the toolbar is drawn a
+little tighter (button padding 8 px, the text style buttons 26 px, the gap between items down to 8 px, the calendar's side
+margins 12 px). The sidebar narrows only as far as the toolbar needs (owner, 20 Nov 2026, after a first build narrowed it
+at every width up to 1,700 px, which wrapped Production's shoot-days line there): as before from 1,513 px up, 320 px at
+1,470 (was 353), 290 at 1,440, 280 from 1,430 down (was 320). Above 1,700 px nothing changes. Every control now shows on
+one line from 1,430 px up, and every narrower window folds later than before
+(the view toggle keeps its labels at 960). The Header button re-measures its fixed width when the window crosses
+1,700 px. `src/styles/legacy.css` ("THE LAPTOP TOOLBAR", the `.form-panel` rule), `src/chrome/PreviewToolbar.jsx`.
+Leg `toolbarfit` moved to the new fold widths (F0 also holds 1,470 and 1,440 unfolded; F6 reaches step 5 with a forced
+420 px sidebar, since no window does on its own now). Verified: see HANDOFF's 19 Nov entry.
+
+||||||| 2ef16d26
+
+### Unreleased — The template editor opens on variables, not a Manual header's plain text (19 Nov 2026)
+
+The owner asked that, when the template editor opens, the default auto header's lines be the variables rather than plain
+text. Taking the header over (Manual) bakes every auto line into words, and the editor used to open on those words, so
+"10 Episodes" stopped following the episode count. Now Manual -> Template (opening the editor, or the mode menu's
+Template) turns every line still in an auto line's form back into its variable (`hdrAutoLinesAsTokens()`, in both
+views): the text the default template prints now, or, for the lines that carry a date or a count, the auto line's shape
+("Principal Photography 6.29.26 / Wrap: 10.20.26" from before the shoot moved, a date frozen last week, "v2"), in any
+slot. A line the user wrote stays exactly as typed, an emptied line stays empty, and the title lines change only when they
+still read exactly what Auto would print. One undo step, as before; nothing saved changes shape and no output moves for a
+calendar that does not switch. Verified: `hdrtemplate` (new step 11, two new gate checks), `hdreditor`, `hdrpreset`,
+`hdrfile`, `hdrverload`, `hdrcontrols` 12/12, `mvhdroff` 9/9, `seasons` 15/15, `lastedited` 22/22, `npm run check`
+46/46, and in the browser in both views.
+
+### Unreleased — Post's "Final Delivery" note starts on for new calendars (19 Nov 2026)
+
+The owner asked for the Final Delivery note to be enabled by default. A NEW calendar (the first launch, New, Reset All)
+now starts with Post's end note ticked in both views, so "Final Delivery 9/24/27" shows in Post's last week as soon as
+Post is dated (`newCalendarAutoNotesOn()`, read at the boot and by `resetAll()`, colReuse's pattern). It stays an opt-in
+kind: a calendar saved without it ticked, every file before today included, opens exactly as it did, with the note off,
+so no saved plan changes and no export of one moves. A new calendar's file now carries `autoNotesOn: {postEnd: true}`;
+no key or version changed. The test harness keeps it off for every leg but its own (localhost-only
+`sptcal.finalDeliveryTest`, set by `t/lib.js`), so the reference calendar and every baseline cut from it are untouched.
+New leg `finaldelivery` (boot on, Save writes the key, a file without it opens off, New turns it back on); verified:
+`finaldelivery` 4/4, `autonotephases` 27/27, `autonoteview` 18/18, `autonotekinds` 16/16, `autonoterename` 25/25,
+`autonote` 9/9, `loadsparse` 8/8, `firstrun` 22/22, `noresetall` 5/5 and `npm run check` 46/46 on the build. No full gate: nothing frozen, no saved key. What's New
+(`src/whats-new.js`, `2026-11-19-4`) tells users.
+
+### Unreleased — Build Around's "ends by" picks a Friday, or any weekday for Production (19 Nov 2026)
+
+The owner: *"build around - end by a date - why can i only select mondays? that doesnt make sense. it should be only
+fridays except for production which should be any weekday"*. The pop-out date picker read Build Around's date by the
+START's rule on both edges, so with "ends by" a snapped phase's last day could only be set to a Monday.
+`fieldKind()` in `src/chrome/DatePop.jsx` now reads the edge: on "ends by", a phase that runs whole weeks (Snap to
+Monday on, or on Ends) offers Fridays only (the picker's existing `friday` kind, as an Ends phase's end), and
+Production, or a Days, Dates or unsnapped phase, offers any weekday (a new `weekday` kind: weekends greyed, its own
+hint). "starts on" is unchanged, and so is the engine: Build Around already read any date as a deadline. Shift's To a
+date "ends by" is unchanged (any day). Verified on the build: leg `datepick` 21/21 (new E1-E4: Fridays only on a
+snapped phase, weekdays on Production and on an unsnapped phase, a picked Wednesday is written), `buildendsby` 21/21,
+`buildaround` 36/36, `npm run check` 46/46.
+
+### Unreleased — The wrap-date picker has no "only shoot days" line (19 Nov 2026)
+
+The owner asked to delete "The shoot wraps on a shoot day, so only shoot days can be picked." from under Production's
+Wraps date picker. The picker still offers only shoot days (weekends, holidays and Production's own hiatus greyed); only
+the sentence is gone (`src/chrome/DatePop.jsx`). The other pickers' hints (Mondays, Fridays, a hiatus's Monday) stay.
+Leg `prodends` E5 now expects no hint line; verified: `npm run check` 46/46, `prodends` 8/8 on the build.
+
+### Unreleased — "Colour" reads "Color" everywhere a user sees it (19 Nov 2026)
+
+The owner asked for "Colour" to be "Color" in all places. Every user-facing spelling changed: the swatches' "Change
+color" tooltips (phase, Prep, Tandem, custom phase and hiatus squares), the note editors' **Color** row and "Color is for
+the month view." hints in both views, the header editor's Text / Highlight color, the Reset Notes and Reset Month Notes
+questions, Paste notes' hint and its "can't read the color" error, the toolbar's Text style and side-box tooltips, the
+Holidays card's hint, and the Help window. ⛔ Left as they were on purpose: code names, CSS classes (`note-colour-item`,
+`note-colour-name`, `hiatuscolour`…), comments, docs, and every saved-file key, so no file, leg selector or output
+moves. Paste notes still reads any colour word it read before. Legs `notelook`, `hiatuscolour` and `notesreset` were
+updated to the new words; verified: `npm run check` 46/46, the built file carries no user-visible "colour", and those
+three legs plus `mvnotes` pass on the build.
+
+### Unreleased — The note editor's Day list starts on "Default (Monday)" (19 Nov 2026)
+
+In the waterfall's note editor the Day list's empty choice read "No date" (since 17 Nov 2026). The owner pointed out that
+was true of the waterfall, where no date is added to the note, but wrong about the month view, where the note still sits
+on its week's Monday. It now reads **"Default (Monday)"**, and the "Mon 7/6/26" entry under it stays, because the two do
+different things: the default adds no date and the note moves with its week, while picking Monday adds "7/6/26" to the
+note and keeps it on that date when the calendar shifts. On a note that stays with a phase the default names the day the
+note is drawn on, the phase's first day that week, and follows the Stays with choice: in a week whose Monday is a
+holiday, a note staying with Production reads "Default (Tuesday)". That day comes from the same rule that places the note
+(`phaseWeekFirstDay()`, taken out of `placePhaseNotes()` unchanged), so the label and the month view cannot disagree.
+Words only: nothing saved, placed or exported changes. Verified against the build: `phaselink` 15/15 (R1 re-expected, new
+R1b for the holiday week), `notedates` 18/18 (N0 re-expected), `phasenotes` 21/21, `phasemonth` 21/21; `npm run check`
+46/46; tried in the browser (an empty cell opens on "Default (Monday)", Labor Day week on Production reads
+"Default (Tuesday)").
+
+### Unreleased — Show info's boxes have no grey "e.g." examples (19 Nov 2026)
+
+The owner asked to remove the grey examples inside Show info's boxes ("e.g. Show Title", "e.g. 10", "e.g. 8", "e.g. 3",
+"e.g. Winnipeg", and in Blocks mode "e.g. 5" / "e.g. 20"). They are gone from `src/chrome/Sidebar.jsx`; every box is
+blank until typed in. Tandem Days keeps "None" (it is a value, not an example) and Season keeps "—". The phase cards'
+own "e.g. 12" / "e.g. 10" week and day boxes are untouched (not asked). No id, value or saved field changes. Verified:
+the build has none of the seven, the Show info tab screenshotted blank in headless Chrome, `npm run check` 46/46.
+
+### Unreleased — The waterfall headings' top line no longer splits in two after a scroll (19 Nov 2026)
+
+The owner saw the thick black line over the waterfall's column headings turn into a double line (dark, a white hairline,
+dark) after scrolling down and back up. That line is two 2 px rules from two painters: the table's collapsed top border
+and the sticky heading row's inset shadow. Once the grid has scrolled, Chrome gives the sticky row its own compositor
+layer and rounds its position on its own, so where the grid sits at a fractional pixel the row lands a device pixel below
+the border and the table's white background shows between them. A heading cell cannot paint over the border (its outer
+shadow and anything outside its padding box are not drawn in collapsed-border mode), so the table's background now
+carries a 4 px ink strip across its top, under the heading row: hidden at rest, and the only thing a shifted row can
+uncover. An owner-approved frozen-surface edit (the owner's "Yes, fix it"), screen only (`@media screen`, `#table-wrap`):
+no cell, width or height moves, the print fallback keeps its border, and the workbook and both PDFs read no CSS.
+Verified: the seam reproduced in the browser by forcing the heading row onto its own layer at 190% (3 dark, 1 light,
+3 dark rows), gone with the strip at every column across the width; the line at rest and the stuck heading row
+unchanged; `npm run check` 46/46; against the build, `base` (clipped cells 0 / 2, as its baseline), `calzoom` 26/26,
+`hdrrow` 40/40.
+
+## v1.23.0 — New notes stay with their phase week; the update bar on every update and a What's New window; "Final Delivery" on Post's last day (19 Nov 2026)
+
+Cut so that every installed copy sees the blue bar for these changes: a copy on the build before v1.23.0's update
+check reads version numbers only, and the bar-and-What's-New release went out still numbered 1.22.1. Its What's New
+entry is `2026-11-19-2` (it replaces `2026-11-19`, live for under an hour, which lacked "New notes stay with their
+phase"; the window now shows the version beside the date). `releases/v1.23.0.html` is cmp-identical to the build;
+fixture `v1.23.0-saved.sptcal` a real Save. No full gate: the version strings and the What's New list only, and
+everything in it was checked with its own legs when it went live.
+
+### The waterfall's Notes "+" shows only while you point at its cell (19 Nov 2026)
+
+The owner asked for the "+" in the waterfall's Notes column to appear only on hover, as the month view's does. Every
+empty Notes cell used to show a light grey "+"; now it is hidden until you point at that cell, when it shows in the
+same purple as before (the cell's light purple hover fill is unchanged). Double-clicking an empty cell still adds a
+note. Only the cell pointed at shows its "+", not the whole row: a waterfall row runs across every year block, so a
+row-wide glow would light the Notes cells of other years' weeks. Two ADDED screen rules in `legacy.css`
+(`#table-wrap td.sheet-note-cell .note-add-hint` opacity 0, and 1 on `:hover`) under the two frozen `.note-add-hint`
+rules, which are not edited: opacity only, so no cell, column or export moves, and print already hid the "+". New leg
+`noteplushover` 7/7 (red on H0-H2 without the change), in `gate.sh`. Verified: `npm run check` 43/43, `softlines` 6/6 (dayoverrides) and 6/6 (halfmarks), `notelook` 13/13, `wfnoteeditor` 14/14, `noteviews` 15/15, `textfit` g=small 5/5 and g=wf 2/2, `forcedcolors` (control) 7/7,
+and tried in the browser (fixture `carry-rich`: all 45 empty cells hidden, the hovered one shown in purple,
+double-click opens the editor).
+
+### "Enter a week count" waits for Enter (19 Nov 2026)
+||||||| parent of 5c31a38 (The waterfall headings' top line no longer splits after a scroll (owner))
+### Unreleased — "Enter a week count" waits for Enter (19 Nov 2026)
+
+The owner asked for the red "Enter a week count to include this phase" under a phase card to show only when asked for.
+It used to appear the moment a start date was typed, while the length was still to come. Now it shows only after Enter
+is pressed in that card, or after a click on its ↳ Start after or ↳ Finish before; typing a length clears it, and the
+next start typed on that card waits again. Finish before on an empty card (which leaves it on Ends with no length) now
+says it too, where it used to say nothing. The other lines ("of 1 or more", a missing start date, Production's) are
+unchanged. The line is written by the frozen renderer and hidden from outside; nothing saved, nothing frozen edited.
+Verified: new leg `weekprompt` 8/8, `finishbefore` 16/16, `npm run check` 46/46.
+### A new note stays with its phase week by default (19 Nov 2026)
+
+Owner: *"New default, notes should stay with their specifc phase week and not the specific actual week"*, then the
+pickers *"First in the list"*, *"Leave them on their week"*, *"Yes, both editors"*, *"Yes, pasted notes too"*.
+
+- **The waterfall note editor:** in a Notes cell that holds no note of the user's yet, "Stays with" now opens on the
+  first phase it offers (the left-most phase cell of that row, e.g. "Production wk 4") instead of "Week of …". Saving
+  with it left alone links the note to that phase week, so it moves when the phase moves. "Week of …" is still in the
+  list. A week where no phase runs has no row, and its note stays on its week as before.
+- **The Month view's "+"** opens "Stays with" on the first phase too (on a shoot day, "Production · Day N").
+- **Text pasted into an empty Notes cell** is linked the same way (`wfLinkNewNote`). Pasting over a week note keeps it a
+  week note.
+- **Notes pasted into the Month view** (owner: *"do it also for pasted month notes"*): ⌘V onto a day and the Paste notes…
+  box link each note to that day's first phase (`mvLinkPastedNote`), as a "+" saved with the row left alone does: that
+  weekday, Production's shoot day on a shoot day, hidden from the waterfall, its colour kept. A day no phase runs on keeps
+  it as the day's own note.
+- **A note made in the Month view shows no date there** (owner's picker *"Drop the date"*): a linked note hidden from
+  the Waterfall is drawn "Rig check", not "Rig check 7/8/26" (`placePhaseNotes`), as a Month note always was. One the
+  Waterfall also shows keeps its date in both views, as a Waterfall line does.
+- **A line added to a cell whose note stays with a phase joins that note** (owner, 20 Nov 2026: *"yeah do the case 3
+  thing"*): the editor says "Stays with Production wk 4" for the whole cell, so the added line moves with it. Until now
+  it was left as a week note, and the next move split the two. Pick "Week of …" to keep a line on its week.
+- **Only into a free phase week:** a phase week holds one linked note, so a second new note there (another day of the
+  same prep week, say) starts on "Week of …" / "This day" instead of joining the first and taking its day and colour.
+- **Nothing already saved changes:** a cell that holds a week note opens on "Week of …", so old notes keep their week.
+- **Found on the way:** renaming a cell's automatic note and adding a line in the same save now keeps the rename (the
+  automatic line's edits are worked out before the new line is linked, `preEdits`). No save-format change, no frozen
+  code.
+- **Verified:** new leg `notephase` 17/17 (in `gate.sh` beside `notedates`). The harness (`t/lib.js`) picks "Week of …"
+  / "This day" for a new note in the legs written before this, and paste checks were re-expected to the new behaviour.
+  First full gate: every baseline identical; its 66 failures were those premises and load timeouts, each green alone
+  after the fixes. Final full gate: every baseline identical again, its 21 failures load timeouts, each green
+  alone.
+
+### The update bar on every update, and a What's New window (19 Nov 2026)
+
+Owner: *"Whenever theres a new update to the app, lets add the blue update bar to the top as we've done previously. When a
+new update launches lets add a quick dialogue that explains what new features/updates were added. But only for things the
+user would actually care about"*; then *"the what's new dialogue should come before the "recover unsaved work" dialogue"*.
+
+- **The blue bar shows on every update again.** It compared version numbers only, and most changes since v1.22.1 went
+  live without a new number, so nobody was told. The build now stamps a hash of itself into the page
+  (`<meta name="sptcal-build">`) and into `version.json` (`tools/build-stamp.mjs`), and the bar shows when the live stamp
+  differs too: "An update to SPTCal is available. Reload to get it." A push that changes only docs or tests builds the
+  same bytes and stamp, so it shows nothing; a rollback (an older live version) never shows it. `deploy.yml` no longer
+  copies the root `version.json` into `dist/` (the build writes it, with the stamp).
+- **What's New.** After an update a short window lists what changed that users would care about, once per machine,
+  then never again for those changes. The list is `src/whats-new.js`; a release with nothing worth telling adds nothing
+  and gets the bar alone. It opens before "Recover unsaved work", which follows when it closes. A first-ever launch
+  stays quiet. Clicking the version under the SPTCal name opens it again. Shown in the installed app only (on localhost,
+  `?whatsnew=1` previews it).
+- **The first list:** scenario tabs show their version; Tandem days in Show info; Finish before on an empty card; zoom
+  just the calendar; "Final Delivery" on Post's last day.
+- ⚠️ This first time, no machine has a record yet, so the window shows only to someone who presses the bar's Reload or
+  has changed a setting before. From the next update on it works for everyone.
+- **Verified:** new leg `whatsnew` 12/12 on the build (9 red on `releases/v1.22.1.html`, the 3 controls green on both);
+  `cfmove` 9/9; `cspproof` 15/15; `npm run check` 46/46 (3 new: the stamp, `dist/version.json` agrees, entry ids);
+  two builds give one stamp; tried in the browser, including the order with a real recovery question. No frozen code,
+  no saved-file change.
+
+### Post's end note reads "Final Delivery 9/22/28" (19 Nov 2026)
 
 The owner asked for the automatic note on the last Friday of Post's last week to read "Final Delivery" and its date.
 Post's end note (kind `postEnd`, off until ticked in Settings › Automatic notes) now reads "Final Delivery 9/22/28"
@@ -41,7 +514,7 @@ working; a typed note that already carried "Post Ends …" keeps the words it wa
 18/18, `autonoterename` 25/25, `autonotekinds` 11/11, `npm run check` 43/43; tried in the browser (Post wk 13 of
 9/18/28: waterfall and month view both show it on Fri 9/22/28).
 
-### Unreleased — Dragging a scenario tab shows where it will drop (19 Nov 2026)
+### Dragging a scenario tab shows where it will drop (19 Nov 2026)
 
 The owner asked for markers between the scenario tabs while one is dragged to reorder them. A short line in the app's
 primary colour now sits in the gap where the tab will land: before a tab, or after the last one. The whole strip takes
@@ -155,7 +628,11 @@ says so)"*.
   Production Region, Location.
 - Number of Episodes no longer says "(optional)" in Blocks mode; it still is (a Blocks calendar schedules without it).
 - One `#num-episodes` serves both modes (its id is the save format): the Blocks-only rows sit before it and the
-  Episodes-only row after it, so the DOM order, and Tab, is right in each mode. Nothing saved changed.
+  Episodes-only row after it, so the DOM order, and Tab, is right in each mode. Nothing saved changed. ⚠️ *Corrected
+  20 Nov 2026:* the KEY ORDER of `fields.byId` changed (it is built in document order), so every Save since writes
+  `num-blocks, days-per-block, num-episodes, shoot-days-per-ep` where it wrote `shoot-days-per-ep, num-episodes,
+  num-blocks, days-per-block`. Same ids and values, and nothing reads the order, but it turned `hidewf` F1/F3,
+  `phasesui` P1 and `hiatusripple` R0 red (next entry).
 - **Verified:** `doubleups` SI8 (both orders as shown), `labelsetup` B1u re-premised (plain label; B1 still holds the
   count optional), `blocks`, `restore` (gate 5's key set), `npm run check`.
 
@@ -13723,6 +14200,9 @@ that long — the likeliest moment for a new deploy to have appeared under a lon
 > Bump them in the same commit. `version.json` alone makes every user see an update that does not
 > exist; `APP_VERSION` alone makes a real update invisible. Both live at the top of their files
 > with this warning attached.
+>
+> ⚠️ *Corrected 23 Nov 2026 (governance Phase 4):* a version cut now bumps three files together: `APP_VERSION` in `src/legacy/app.js`,
+> `version.json` and `package.json`, never the root `index.html` (REL-10).
 
 **Also in this release:** the two notice strips now share one set of CSS rules and differ only in
 hue — amber for *"your file is an old format"*, blue for *"the app has a newer version"*. This app
