@@ -192,10 +192,12 @@ window.addEventListener('load', function () { (async function () {
     await step('P1', async function () {
       await T.openSettings('prefs');
       var card = document.querySelector('.autonote-list'), sec = card && card.closest('section.card');
-      var names = card ? Array.from(card.querySelectorAll('.autonote-name')).map(txt) : [];
+      // Producer's Cut 1's row (2 Dec 2026, t/producercut.js) is one box per view, not a phase's Start | End, so this
+      // case reads the phase rows only; its own leg holds that row.
+      var names = card ? Array.from(card.querySelectorAll('.autonote-row:not(.autonote-pc-row) .autonote-name')).map(txt) : [];
       // Since 4 Nov 2026 each phase is ONE row (owner's pick B, mockups/autonote-card.html): its name, then Start | End
       // under Waterfall and Start | End under Month. The note's word is its box's data-autonote-word, not printed.
-      var rowEls = card ? Array.from(card.querySelectorAll('.autonote-row')) : [];
+      var rowEls = card ? Array.from(card.querySelectorAll('.autonote-row:not(.autonote-pc-row)')) : [];
       var words = [];
       rowEls.forEach(function (r) {
         Array.from(r.querySelectorAll('input[data-view="sheet"]')).forEach(function (i) { words.push(i.getAttribute('data-autonote-word')); });
