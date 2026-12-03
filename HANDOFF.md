@@ -832,7 +832,7 @@
 - ⛔ **For every later session:** a release users would care about adds an entry to `src/whats-new.js` (CLAUDE.md's
   changelog rules say what qualifies). The bar needs nothing.
 
-### 🎬 19 Nov 2026: PRODUCER'S CUT 1, 6 WEEKS AFTER EACH EPISODE WRAPS — FINISHED on branch `producers-cut` (worktree `.claude/worktrees/producers-cut`; merged up to `origin/main` 2 Dec 2026): leg `producercut` 11/11 and in `gate.sh`, changelog and What's New written; full gate and merge pending: `PRODUCERS-CUT-PLAN.md`, ⛔ LOCAL ONLY (owner, 19 Nov 2026: *"dont push the plan to git, keep it local"*; listed in `.git/info/exclude`, so it is in the main checkout only and a worktree will not have it: copy it in by hand). Tracker card `post-milestones`.
+### 🎬 19 Nov 2026: PRODUCER'S CUT 1, 6 WEEKS AFTER EACH EPISODE WRAPS — ✅ LIVE at `d0e9e882` (2 Dec 2026, owner's pickers *"Yes, merge it"* and *"Yes, push it"*; full gate on `d0e9e882` in its own worktree, clean tree: 6,056 pass, 1 fail, `lastedited` EX, a Save As timeout that passed 22/22 alone; deploy run 47030208696 green with the Cloudflare step; the GitHub Pages file is byte-identical to the gated build, sha256 `bdd9534b…`; the Cloudflare address is behind the sign-in, not fetched). Branch `producers-cut` (worktree `.claude/worktrees/producers-cut`, `node_modules` a symlink: unlink it before `git worktree remove`): `PRODUCERS-CUT-PLAN.md`, ⛔ LOCAL ONLY (owner, 19 Nov 2026: *"dont push the plan to git, keep it local"*; listed in `.git/info/exclude`, so it is in the main checkout only and a worktree will not have it: copy it in by hand). Tracker card `post-milestones`.
 - **The ask:** the executives' review (17 Nov) wanted the first cut on the calendar (typed by hand at Production week 12
   so far). The post executive's answer (19 Nov): on average 6 weeks from the completion of filming of an episode or
   block to the first studio cut, counted from the unit's OWN wrap, not from the Post phase (confirmed with the owner).
@@ -864,6 +864,11 @@
   `finaldelivery` F2 now expects `{postEnd, producerCut1}` (it is not in `gate.sh`). lib.js's `sptcal.finalDeliveryTest`
   key keeps BOTH kinds off in every other leg, so no baseline moves. State row in HOW-IT-WORKS.md; README and What's New
   (`2026-12-02`). NOT covered: Blocks mode labels (P5 of the plan) and two cuts in one week through a typed note (P11).
+- ⚠️ **Learned (gates, 2 Dec 2026):** the first full gate (on `799a3bd6`) failed 18 checks while other sessions' servers
+  and another session's gate ran alongside it; on a quiet machine every one of them passed but `autonotephases` P1, a real
+  test expectation (the card's Producer's Cut row counted as a phase), fixed in `d0e9e882`. And a gate log written into
+  `tests/harness/` makes the gate record a WORKING-TREE run that backs no push: keep the log outside `tests/`. A wait
+  loop of `pgrep -f gate.sh` matches its own command line: match `'^/bin/zsh \./gate\.sh'`.
 - ⚠️ **Merging main in (2 Dec 2026):** main's `newCalendarAutoNotesOn()` (Final Delivery on for New) and this branch's
   New tick met in two places; both now go through `newCalendarAutoNotesOn()`, which returns `{postEnd, producerCut1}`
   (and `{}` under the harness's `sptcal.finalDeliveryTest = 'off'`, so fresh-app legs get neither).
